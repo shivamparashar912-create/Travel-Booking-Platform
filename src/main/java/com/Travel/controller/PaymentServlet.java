@@ -75,8 +75,7 @@ public class PaymentServlet extends HttpServlet {
         try {
             if ("createOrder".equalsIgnoreCase(action)) {
                 String itemName = getParam(request, jsonInput, "itemName");
-                int amount = parsePositiveInt(getParam(request, jsonInput, "amount"));
-                RazorpayOrder order = razorpayService.createOrder(amount, itemName);
+                RazorpayOrder order = razorpayService.createOrder(loggedUser, itemName);
 
                 Map<String, Object> result = new LinkedHashMap<>();
                 result.put("success", true);
@@ -89,13 +88,12 @@ public class PaymentServlet extends HttpServlet {
                 response.getWriter().write(JsonUtil.toJsonObject(result));
             } else if ("verify".equalsIgnoreCase(action)) {
                 String itemName = getParam(request, jsonInput, "itemName");
-                int amount = parsePositiveInt(getParam(request, jsonInput, "amount"));
                 String orderId = getParam(request, jsonInput, "razorpay_order_id");
                 String paymentId = getParam(request, jsonInput, "razorpay_payment_id");
                 String signature = getParam(request, jsonInput, "razorpay_signature");
 
                 Transaction tx = razorpayService.verifyAndSaveTransaction(
-                        loggedUser, itemName, amount, orderId, paymentId, signature);
+                        loggedUser, itemName, orderId, paymentId, signature);
 
                 Map<String, Object> result = new LinkedHashMap<>();
                 result.put("success", true);
@@ -146,14 +144,6 @@ public class PaymentServlet extends HttpServlet {
         }
         String val = request.getParameter(name);
         return val != null ? val.trim() : "";
-    }
-
-    private int parsePositiveInt(String raw) {
-        try {
-            return Integer.parseInt(raw);
-        } catch (NumberFormatException e) {
-            throw new ValidationException("Amount must be a valid integer.");
-        }
     }
 
     private void writeError(HttpServletResponse response, int status, String message) throws IOException {

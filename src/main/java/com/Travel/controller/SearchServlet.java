@@ -2,13 +2,17 @@ package com.Travel.controller;
 
 import com.Travel.service.SearchService;
 import com.Travel.service.SearchService.SearchResult;
+import com.Travel.util.JsonUtil;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.annotation.WebServlet;
 import jakarta.servlet.http.HttpServlet;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+import jakarta.servlet.http.HttpSession;
 
 import java.io.IOException;
+import java.util.LinkedHashMap;
+import java.util.Map;
 
 /**
  * Controller servlet handling travel search requests across flights, hotels,
@@ -50,7 +54,8 @@ public class SearchServlet extends HttpServlet {
     }
 
     /**
-     * Processes travel search parameters and forwards matching listings to {@code results.jsp}.
+     * Processes authenticated travel search parameters and forwards matching listings to {@code results.jsp}.
+     * Returns HTTP 401 JSON if no authenticated user session exists.
      *
      * @param request  the HTTP servlet request
      * @param response the HTTP servlet response
@@ -59,6 +64,18 @@ public class SearchServlet extends HttpServlet {
      */
     @Override
     protected void doPost(HttpServletRequest request, HttpServletResponse response) throws ServletException, IOException {
+        HttpSession session = request.getSession(false);
+        if (session == null || session.getAttribute("loggedUser") == null) {
+            response.setContentType("application/json");
+            response.setCharacterEncoding("UTF-8");
+            response.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
+            Map<String, Object> error = new LinkedHashMap<>();
+            error.put("success", false);
+            error.put("error", "Authentication required.");
+            response.getWriter().write(JsonUtil.toJsonObject(error));
+            return;
+        }
+
         SearchResult result = searchService.search(
                 request.getParameter("origin"),
                 request.getParameter("destination"),

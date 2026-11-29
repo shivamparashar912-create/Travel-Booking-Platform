@@ -17,6 +17,7 @@ import javax.crypto.spec.SecretKeySpec;
 import java.io.IOException;
 import java.math.BigDecimal;
 import java.net.URI;
+import java.net.URLEncoder;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
@@ -30,14 +31,16 @@ import java.util.Base64;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * Service layer for Razorpay server-side order creation, HMAC-SHA256 payment
- * signature verification, and verified transaction persistence.
+ * Service layer for Razorpay server-side order creation using authoritative server pricing,
+ * HMAC-SHA256 payment signature verification, payment amount validation, and transaction persistence.
  */
 public class RazorpayService {
 
     private static final String ORDERS_ENDPOINT = "https://api.razorpay.com/v1/orders";
+    private static final String PAYMENTS_ENDPOINT = "https://api.razorpay.com/v1/payments/";
     private static final String HMAC_SHA256 = "HmacSHA256";
     private static final String PLACEHOLDER_KEY_ID = "your_razorpay_key_id";
     private static final String PLACEHOLDER_KEY_SECRET = "your_razorpay_key_secret";
@@ -45,15 +48,18 @@ public class RazorpayService {
     private final HttpClient httpClient;
     private final TransactionDAO transactionDAO;
     private final BookingDAO bookingDAO;
+    private final SearchService searchService;
+    private final Map<String, PendingOrder> pendingOrders = new ConcurrentHashMap<>();
 
     /**
-     * Creates a {@link RazorpayService} with default HTTP client and JDBC DAOs.
+     * Creates a {@link RazorpayService} with default HTTP client, JDBC DAOs, and {@link SearchService}.
      */
     public RazorpayService() {
         this(
                 HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build(),
                 new TransactionDAOImpl(),
-                new BookingDAOImpl()
+                new BookingDAOImpl(),
+                new SearchService()
         );
     }
 
@@ -65,29 +71,43 @@ public class RazorpayService {
      * @param bookingDAO     booking data access object
      */
     public RazorpayService(HttpClient httpClient, TransactionDAO transactionDAO, BookingDAO bookingDAO) {
-        this.httpClient = httpClient;
-        this.transactionDAO = transactionDAO;
-        this.bookingDAO = bookingDAO;
+        this(httpClient, transactionDAO, bookingDAO, new SearchService());
     }
 
     /**
-     * Creates a Razorpay order on the server using the Razorpay Orders API.
+     * Creates a {@link RazorpayService} with injected dependencies including {@link SearchService}.
      *
-     * @param amountInr total amount in INR (must be &gt; 0)
+     * @param httpClient     HTTP client instance
+     * @param transactionDAO transaction data access object
+     * @param bookingDAO     booking data access object
+     * @param searchService  catalog pricing lookup service
+     */
+    public RazorpayService(HttpClient httpClient, TransactionDAO transactionDAO,
+                           BookingDAO bookingDAO, SearchService searchService) {
+        this.httpClient = httpClient;
+        this.transactionDAO = transactionDAO;
+        this.bookingDAO = bookingDAO;
+        this.searchService = searchService;
+    }
+
+    /**
+     * Looks up the authoritative server-side price for the given item and creates
+     * a Razorpay order on the server using that amount.
+     *
+     * @param userEmail authenticated user email
      * @param itemName  item or service being booked
      * @return created order details including server-generated {@code orderId}
      */
-    public RazorpayOrder createOrder(int amountInr, String itemName) {
-        if (amountInr <= 0) {
-            throw new BookingException("Order amount must be greater than zero.");
-        }
+    public RazorpayOrder createOrder(String userEmail, String itemName) {
+        String validEmail = Validator.validateEmail(userEmail);
         String safeItem = Validator.requireNonBlank(itemName, "Item name");
+        int serverPriceInr = resolveAvailablePriceInr(safeItem);
 
         String keyId = requireConfiguredKey(AppConfig.getRazorpayKeyId(), PLACEHOLDER_KEY_ID, "RAZORPAY_KEY_ID");
         String keySecret = requireConfiguredKey(
                 AppConfig.getRazorpayKeySecret(), PLACEHOLDER_KEY_SECRET, "RAZORPAY_KEY_SECRET");
 
-        long amountPaise = (long) amountInr * 100L;
+        long amountPaise = (long) serverPriceInr * 100L;
         String receipt = "rcpt_" + System.currentTimeMillis();
 
         Map<String, Object> bodyMap = new LinkedHashMap<>();
@@ -95,14 +115,13 @@ public class RazorpayService {
         bodyMap.put("currency", "INR");
         bodyMap.put("receipt", receipt);
 
-        String authToken = Base64.getEncoder()
-                .encodeToString((keyId + ":" + keySecret).getBytes(StandardCharsets.UTF_8));
+        String authHeader = buildBasicAuthHeader(keyId, keySecret);
 
         HttpRequest request = HttpRequest.newBuilder()
                 .uri(URI.create(ORDERS_ENDPOINT))
                 .timeout(Duration.ofSeconds(15))
                 .header("Content-Type", "application/json")
-                .header("Authorization", "Basic " + authToken)
+                .header("Authorization", authHeader)
                 .POST(HttpRequest.BodyPublishers.ofString(JsonUtil.toJsonObject(bodyMap), StandardCharsets.UTF_8))
                 .build();
 
@@ -118,7 +137,9 @@ public class RazorpayService {
             if (orderIdObj == null || orderIdObj.toString().isBlank()) {
                 throw new BookingException("Razorpay order response missing order ID.");
             }
-            return new RazorpayOrder(orderIdObj.toString(), amountPaise, "INR", keyId, safeItem);
+            String orderId = orderIdObj.toString().trim();
+            pendingOrders.put(orderId, new PendingOrder(orderId, validEmail, safeItem, amountPaise));
+            return new RazorpayOrder(orderId, amountPaise, "INR", keyId, safeItem);
         } catch (IOException e) {
             throw new BookingException("Network error creating Razorpay order.");
         } catch (InterruptedException e) {
@@ -153,27 +174,45 @@ public class RazorpayService {
     }
 
     /**
-     * Verifies the Razorpay signature and only then persists the booking and successful transaction.
+     * Verifies the Razorpay signature, fetches the verified payment from Razorpay to ensure
+     * the paid amount matches the server-side order amount, and persists the booking and transaction.
      *
      * @param userEmail authenticated traveler email
      * @param itemName  booked item name
-     * @param amountInr payment amount in INR
      * @param orderId   Razorpay order ID
      * @param paymentId Razorpay payment ID
      * @param signature Razorpay HMAC signature
      * @return persisted {@link Transaction}
      */
-    public Transaction verifyAndSaveTransaction(String userEmail, String itemName, int amountInr,
+    public Transaction verifyAndSaveTransaction(String userEmail, String itemName,
                                                 String orderId, String paymentId, String signature) {
         String validEmail = Validator.validateEmail(userEmail);
         String validItem = Validator.requireNonBlank(itemName, "Item name");
-        if (amountInr <= 0) {
-            throw new BookingException("Payment amount must be greater than zero.");
-        }
+        String validOrderId = Validator.requireNonBlank(orderId, "Razorpay order ID");
+        String validPaymentId = Validator.requireNonBlank(paymentId, "Razorpay payment ID");
 
-        if (!verifyPaymentSignature(orderId, paymentId, signature)) {
+        if (!verifyPaymentSignature(validOrderId, validPaymentId, signature)) {
             throw new AuthenticationException("Payment signature verification failed.");
         }
+
+        int serverPriceInr = resolveAvailablePriceInr(validItem);
+        long expectedOrderAmountPaise = (long) serverPriceInr * 100L;
+
+        PendingOrder pending = pendingOrders.get(validOrderId);
+        if (pending != null) {
+            if (!pending.userEmail().equalsIgnoreCase(validEmail)
+                    || !pending.itemName().equalsIgnoreCase(validItem)
+                    || pending.amountPaise() != expectedOrderAmountPaise) {
+                throw new AuthenticationException("Order details do not match server order record.");
+            }
+        }
+
+        long verifiedPaidAmountPaise = fetchAndValidatePaymentAmountPaise(validPaymentId, validOrderId);
+        if (verifiedPaidAmountPaise != expectedOrderAmountPaise) {
+            throw new AuthenticationException("Verified payment amount does not match the order amount.");
+        }
+
+        pendingOrders.remove(validOrderId);
 
         Booking booking = new Booking(validEmail, validItem, LocalDate.now().toString(), 1, "confirmed");
         Integer bookingId = null;
@@ -189,9 +228,9 @@ public class RazorpayService {
                 bookingId,
                 validEmail,
                 validItem,
-                paymentId.trim(),
-                orderId.trim(),
-                BigDecimal.valueOf(amountInr),
+                validPaymentId,
+                validOrderId,
+                BigDecimal.valueOf(serverPriceInr),
                 "INR",
                 "success"
         );
@@ -207,6 +246,62 @@ public class RazorpayService {
     public List<Transaction> getTransactionsForUser(String userEmail) {
         String validEmail = Validator.validateEmail(userEmail);
         return transactionDAO.findByUserEmail(validEmail);
+    }
+
+    private int resolveAvailablePriceInr(String itemName) {
+        return searchService.findAvailablePriceInr(itemName)
+                .orElseThrow(() -> new BookingException("Selected item is unavailable or not recognized."));
+    }
+
+    private long fetchAndValidatePaymentAmountPaise(String paymentId, String expectedOrderId) {
+        String keyId = requireConfiguredKey(AppConfig.getRazorpayKeyId(), PLACEHOLDER_KEY_ID, "RAZORPAY_KEY_ID");
+        String keySecret = requireConfiguredKey(
+                AppConfig.getRazorpayKeySecret(), PLACEHOLDER_KEY_SECRET, "RAZORPAY_KEY_SECRET");
+
+        String encodedPaymentId = URLEncoder.encode(paymentId, StandardCharsets.UTF_8);
+        HttpRequest request = HttpRequest.newBuilder()
+                .uri(URI.create(PAYMENTS_ENDPOINT + encodedPaymentId))
+                .timeout(Duration.ofSeconds(15))
+                .header("Authorization", buildBasicAuthHeader(keyId, keySecret))
+                .GET()
+                .build();
+
+        try {
+            HttpResponse<String> response =
+                    httpClient.send(request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+            if (response.statusCode() < 200 || response.statusCode() >= 300) {
+                throw new AuthenticationException("Unable to verify payment details with Razorpay.");
+            }
+
+            Map<String, Object> parsed = JsonUtil.parseObject(response.body());
+            Object orderIdObj = parsed.get("order_id");
+            if (orderIdObj == null || !expectedOrderId.equals(orderIdObj.toString().trim())) {
+                throw new AuthenticationException("Verified payment order ID does not match.");
+            }
+
+            Object statusObj = parsed.get("status");
+            String status = statusObj != null ? statusObj.toString().trim() : "";
+            if (!"captured".equalsIgnoreCase(status) && !"authorized".equalsIgnoreCase(status)) {
+                throw new BookingException("Payment was not authorized or captured.");
+            }
+
+            Object amountObj = parsed.get("amount");
+            if (!(amountObj instanceof Number num)) {
+                throw new AuthenticationException("Verified payment is missing amount.");
+            }
+            return num.longValue();
+        } catch (IOException e) {
+            throw new BookingException("Network error verifying Razorpay payment amount.");
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new BookingException("Razorpay payment verification was interrupted.");
+        }
+    }
+
+    private String buildBasicAuthHeader(String keyId, String keySecret) {
+        String authToken = Base64.getEncoder()
+                .encodeToString((keyId + ":" + keySecret).getBytes(StandardCharsets.UTF_8));
+        return "Basic " + authToken;
     }
 
     private String requireConfiguredKey(String value, String placeholder, String keyName) {
@@ -229,6 +324,9 @@ public class RazorpayService {
         } catch (NoSuchAlgorithmException | InvalidKeyException e) {
             throw new BookingException("Unable to compute payment signature.");
         }
+    }
+
+    private record PendingOrder(String orderId, String userEmail, String itemName, long amountPaise) {
     }
 
     /**

@@ -5,6 +5,7 @@ import com.Travel.model.Flight;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.OptionalInt;
 
 /**
  * Service layer encapsulating travel catalog lookup, class-based pricing,
@@ -80,6 +81,101 @@ public class SearchService {
         return new SearchResult(listings, safeOrigin, safeDest, safeService, safeClass, safeDuration);
     }
 
+    private static final Map<String, PriceEntry> ITEM_PRICES = Map.ofEntries(
+            // Flights
+            Map.entry("vistara airlines", new PriceEntry(5400, true)),
+            Map.entry("air india", new PriceEntry(4800, true)),
+            Map.entry("indigo", new PriceEntry(3900, true)),
+            Map.entry("spicejet", new PriceEntry(3200, false)),
+            Map.entry("akasa air", new PriceEntry(4100, true)),
+            Map.entry("vistara premium", new PriceEntry(8500, true)),
+            Map.entry("air india express", new PriceEntry(3600, true)),
+            Map.entry("indigo red-eye", new PriceEntry(2900, true)),
+            Map.entry("spicejet max", new PriceEntry(4700, false)),
+            Map.entry("airasia india", new PriceEntry(3800, true)),
+            // Hotels
+            Map.entry("taj exotica", new PriceEntry(15400, true)),
+            Map.entry("taj exotica resort", new PriceEntry(15000, true)),
+            Map.entry("marriott suites", new PriceEntry(12000, true)),
+            Map.entry("marriott courtyard", new PriceEntry(9000, true)),
+            Map.entry("radisson blu", new PriceEntry(8500, false)),
+            Map.entry("holiday inn", new PriceEntry(5500, true)),
+            Map.entry("novotel", new PriceEntry(7200, true)),
+            Map.entry("hyatt regency", new PriceEntry(18000, true)),
+            Map.entry("lemon tree", new PriceEntry(4000, true)),
+            Map.entry("itc grand", new PriceEntry(14500, false)),
+            Map.entry("ibis styles", new PriceEntry(3500, true)),
+            Map.entry("the leela", new PriceEntry(22000, true)),
+            // Homestays
+            Map.entry("cozy hill cabin", new PriceEntry(4500, true)),
+            Map.entry("seaside retreat", new PriceEntry(8500, true)),
+            Map.entry("heritage haveli", new PriceEntry(6000, false)),
+            Map.entry("urban loft", new PriceEntry(3500, true)),
+            Map.entry("farmhouse stay", new PriceEntry(5000, true)),
+            Map.entry("mountain chalet", new PriceEntry(9200, true)),
+            Map.entry("riverside cottage", new PriceEntry(4800, true)),
+            Map.entry("bamboo treehouse", new PriceEntry(7500, false)),
+            Map.entry("desert camp", new PriceEntry(5500, true)),
+            Map.entry("backwater houseboat", new PriceEntry(12000, true)),
+            Map.entry("beachfront villa", new PriceEntry(4000, true)),
+            Map.entry("mountain cabin", new PriceEntry(2500, true)),
+            // Trains
+            Map.entry("rajdhani express", new PriceEntry(2800, true)),
+            Map.entry("shatabdi express", new PriceEntry(1500, true)),
+            Map.entry("vande bharat", new PriceEntry(1800, false)),
+            Map.entry("duronto express", new PriceEntry(2400, true)),
+            Map.entry("garib rath", new PriceEntry(900, true)),
+            Map.entry("sampark kranti", new PriceEntry(1200, true)),
+            Map.entry("mail/express", new PriceEntry(450, true)),
+            Map.entry("tejas express", new PriceEntry(2100, false)),
+            Map.entry("jan shatabdi", new PriceEntry(600, true)),
+            Map.entry("humsafar express", new PriceEntry(1600, true)),
+            // Buses
+            Map.entry("volvo multi-axle ac", new PriceEntry(1800, true)),
+            Map.entry("volvo multi-axle sleeper", new PriceEntry(1500, true)),
+            Map.entry("zingbus premium", new PriceEntry(1200, true)),
+            Map.entry("scania semi-sleeper", new PriceEntry(1200, true)),
+            Map.entry("state roadways", new PriceEntry(450, true)),
+            Map.entry("srs travels", new PriceEntry(2100, false)),
+            Map.entry("redbus smartbus", new PriceEntry(1900, true)),
+            Map.entry("vrl logistics", new PriceEntry(1100, true)),
+            Map.entry("orange tours", new PriceEntry(2000, true)),
+            Map.entry("kallada travels", new PriceEntry(1700, false)),
+            Map.entry("chartered bus", new PriceEntry(950, true)),
+            Map.entry("neeta travels", new PriceEntry(1850, true)),
+            // Cabs
+            Map.entry("uber premier", new PriceEntry(1200, true)),
+            Map.entry("uber premium", new PriceEntry(1200, true)),
+            Map.entry("uber intercity sedan", new PriceEntry(3500, true)),
+            Map.entry("ola outstation suv", new PriceEntry(5500, true)),
+            Map.entry("ola mini", new PriceEntry(800, true)),
+            Map.entry("makemytrip outstation", new PriceEntry(3500, true)),
+            Map.entry("savaari cabs", new PriceEntry(2800, false)),
+            Map.entry("local shared taxi", new PriceEntry(400, true)),
+            Map.entry("uber xl", new PriceEntry(1800, true)),
+            Map.entry("ola prime sedan", new PriceEntry(1000, true)),
+            Map.entry("meru cabs", new PriceEntry(1500, false)),
+            Map.entry("zoomcar", new PriceEntry(4500, true)),
+            Map.entry("blusmart ev", new PriceEntry(900, true))
+    );
+
+    /**
+     * Looks up the authoritative server-side price in INR for an available listing item.
+     *
+     * @param itemName listing name
+     * @return price in INR if the item exists and is available; empty otherwise
+     */
+    public OptionalInt findAvailablePriceInr(String itemName) {
+        if (itemName == null || itemName.isBlank()) {
+            return OptionalInt.empty();
+        }
+        PriceEntry entry = ITEM_PRICES.get(itemName.trim().toLowerCase());
+        if (entry == null || !entry.available()) {
+            return OptionalInt.empty();
+        }
+        return OptionalInt.of(entry.priceInr());
+    }
+
     /**
      * Checks whether a listing item is available and priced validly.
      *
@@ -88,6 +184,9 @@ public class SearchService {
      */
     public boolean isAvailable(Flight listing) {
         return listing != null && listing.isAvailable() && listing.getPrice() > 0;
+    }
+
+    private record PriceEntry(int priceInr, boolean available) {
     }
 
     private record FlightTemplate(String airline, String code, String dep, String arr,

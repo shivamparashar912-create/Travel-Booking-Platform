@@ -8,6 +8,7 @@ import jakarta.servlet.annotation.WebServlet;
 import jakarta.servlet.http.HttpServlet;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+import jakarta.servlet.http.HttpSession;
 
 import java.io.BufferedReader;
 import java.io.IOException;
@@ -64,6 +65,12 @@ public class ItineraryServlet extends HttpServlet {
     protected void doPost(HttpServletRequest request, HttpServletResponse response) throws ServletException, IOException {
         response.setContentType("application/json");
         response.setCharacterEncoding("UTF-8");
+
+        HttpSession session = request.getSession(false);
+        if (session == null || session.getAttribute("loggedUser") == null) {
+            writeJsonError(response, HttpServletResponse.SC_UNAUTHORIZED, "Authentication required.");
+            return;
+        }
 
         Map<String, Object> jsonInput = readJsonBodyIfPresent(request);
         String mode = getParam(request, jsonInput, "mode", "itinerary");
