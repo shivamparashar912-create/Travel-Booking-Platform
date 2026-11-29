@@ -40,6 +40,21 @@ public final class AppConfig {
         properties = loadProperties();
     }
 
+    /**
+     * Loads configuration properties from the supplied input stream.
+     * Primarily useful in unit tests to supply isolated configuration values.
+     *
+     * @param inputStream stream containing key-value properties
+     * @throws IOException if reading the stream fails
+     */
+    public static synchronized void loadFromStream(InputStream inputStream) throws IOException {
+        Properties props = new Properties();
+        if (inputStream != null) {
+            props.load(inputStream);
+        }
+        properties = props;
+    }
+
     private static Properties loadProperties() {
         Properties props = new Properties();
         String externalPath = firstNonBlank(System.getenv(ENV_CONFIG_PATH), System.getenv(ALT_ENV_CONFIG_PATH));

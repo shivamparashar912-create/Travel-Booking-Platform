@@ -4,6 +4,7 @@ import com.Travel.dao.BookingDAO;
 import com.Travel.dao.impl.BookingDAOImpl;
 import com.Travel.exception.BookingException;
 import com.Travel.model.Booking;
+import com.Travel.model.Flight;
 import com.Travel.util.Validator;
 
 import java.util.List;
@@ -61,6 +62,23 @@ public class BookingService {
             throw new BookingException("Failed to book your trip. Please try again.");
         }
         return booking;
+    }
+
+    /**
+     * Validates listing availability and creates a booking for a specific {@link Flight} listing.
+     *
+     * @param email         traveler email address
+     * @param listing       selected flight or travel listing
+     * @param travelDate    requested travel date
+     * @param travellersRaw number of travellers as string
+     * @return persisted {@link Booking}
+     * @throws BookingException if the listing is null or sold out
+     */
+    public Booking createBooking(String email, Flight listing, String travelDate, String travellersRaw) {
+        if (listing == null || !listing.isAvailable()) {
+            throw new BookingException("Selected listing is sold out and cannot be booked.");
+        }
+        return createBooking(email, listing.getAirline(), travelDate, travellersRaw);
     }
 
     /**
