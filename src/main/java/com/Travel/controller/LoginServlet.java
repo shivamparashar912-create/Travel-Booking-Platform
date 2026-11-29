@@ -1,59 +1,96 @@
 package com.Travel.controller;
 
+import com.Travel.config.DBUtil;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.annotation.WebServlet;
 import jakarta.servlet.http.HttpServlet;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.servlet.http.HttpSession;
+
 import java.io.IOException;
 import java.sql.Connection;
-import java.sql.DriverManager;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.util.logging.Level;
+import java.util.logging.Logger;
 
+/**
+ * Handles user authentication requests including login, sign-up, and Google sign-in.
+ */
 @WebServlet("/LoginServlet")
 public class LoginServlet extends HttpServlet {
 
-    private static final String DB_URL = "jdbc:mysql://localhost:3306/travel_platform?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC";
-    private static final String DB_USER = "root";
-    private static final String DB_PASS = "password";
+    private static final Logger LOGGER = Logger.getLogger(LoginServlet.class.getName());
 
+    /**
+     * Processes login, signup, and Google authentication form submissions.
+     *
+     * @param request  the HTTP servlet request
+     * @param response the HTTP servlet response
+     * @throws ServletException if forwarding fails
+     * @throws IOException      if an I/O error occurs during redirect or forward
+     */
+    @Override
     protected void doPost(HttpServletRequest request, HttpServletResponse response) throws ServletException, IOException {
         String action = request.getParameter("action");
         String email = request.getParameter("email");
         String password = request.getParameter("password");
         HttpSession session = request.getSession();
 
-        try {
-            Class.forName("com.mysql.cj.jdbc.Driver");
-            Connection conn = DriverManager.getConnection(DB_URL, DB_USER, DB_PASS);
-
+        try (Connection conn = DBUtil.getConnection()) {
             if ("SIGNUP".equals(action)) {
-                PreparedStatement checkStmt = conn.prepareStatement("SELECT * FROM users WHERE email = ?");
-                checkStmt.setString(1, email);
-                ResultSet rs = checkStmt.executeQuery();
+                handleSignup(conn, email, password, session, request, response);
+            } else if ("LOGIN".equals(action)) {
+                handleLogin(conn, email, password, session, request, response);
+            } else if ("GOOGLE".equals(action)) {
+                handleGoogleLogin(conn, email, session, response);
+            } else {
+                request.setAttribute("errorMessage", "Invalid authentication action.");
+                request.getRequestDispatcher("login.jsp").forward(request, response);
+            }
+        } catch (SQLException e) {
+            LOGGER.log(Level.SEVERE, "Database error during authentication", e);
+            request.setAttribute("errorMessage", "Authentication service unavailable. Please check database configuration.");
+            request.getRequestDispatcher("login.jsp").forward(request, response);
+        }
+    }
 
+    private void handleSignup(Connection conn, String email, String password, HttpSession session,
+                              HttpServletRequest request, HttpServletResponse response)
+            throws SQLException, ServletException, IOException {
+        try (PreparedStatement checkStmt = conn.prepareStatement("SELECT id FROM users WHERE email = ?")) {
+            checkStmt.setString(1, email);
+            try (ResultSet rs = checkStmt.executeQuery()) {
                 if (rs.next()) {
                     request.setAttribute("errorMessage", "Error: Email ID already exists! Please go to Login.");
                     request.getRequestDispatcher("login.jsp").forward(request, response);
-                } else {
-                    // FIXED: Added 'name' to the query and passing a default value so MySQL accepts it
-                    PreparedStatement insertStmt = conn.prepareStatement("INSERT INTO users (name, email, password) VALUES (?, ?, ?)");
-                    insertStmt.setString(1, "Traveler"); // Fills the missing 'name' field
-                    insertStmt.setString(2, email);
-                    insertStmt.setString(3, password);
-                    insertStmt.executeUpdate();
-
-                    session.setAttribute("loggedUser", email);
-                    response.sendRedirect("dashboard.jsp");
+                    return;
                 }
-            } else if ("LOGIN".equals(action)) {
-                PreparedStatement loginStmt = conn.prepareStatement("SELECT * FROM users WHERE email = ? AND password = ?");
-                loginStmt.setString(1, email);
-                loginStmt.setString(2, password);
-                ResultSet rs = loginStmt.executeQuery();
+            }
+        }
 
+        try (PreparedStatement insertStmt = conn.prepareStatement(
+                "INSERT INTO users (name, email, password) VALUES (?, ?, ?)")) {
+            insertStmt.setString(1, "Traveler");
+            insertStmt.setString(2, email);
+            insertStmt.setString(3, password);
+            insertStmt.executeUpdate();
+        }
+
+        session.setAttribute("loggedUser", email);
+        response.sendRedirect("dashboard.jsp");
+    }
+
+    private void handleLogin(Connection conn, String email, String password, HttpSession session,
+                             HttpServletRequest request, HttpServletResponse response)
+            throws SQLException, ServletException, IOException {
+        try (PreparedStatement loginStmt = conn.prepareStatement(
+                "SELECT id FROM users WHERE email = ? AND password = ?")) {
+            loginStmt.setString(1, email);
+            loginStmt.setString(2, password);
+            try (ResultSet rs = loginStmt.executeQuery()) {
                 if (rs.next()) {
                     session.setAttribute("loggedUser", email);
                     response.sendRedirect("dashboard.jsp");
@@ -61,28 +98,30 @@ public class LoginServlet extends HttpServlet {
                     request.setAttribute("errorMessage", "Error: Invalid email/password, or user does not exist. Sign up first!");
                     request.getRequestDispatcher("login.jsp").forward(request, response);
                 }
-            } else if ("GOOGLE".equals(action)) {
-                PreparedStatement checkStmt = conn.prepareStatement("SELECT * FROM users WHERE email = ?");
-                checkStmt.setString(1, email);
-                ResultSet rs = checkStmt.executeQuery();
-
-                if (!rs.next()) {
-                    // FIXED: Added 'name' here as well
-                    PreparedStatement insertStmt = conn.prepareStatement("INSERT INTO users (name, email, password) VALUES (?, ?, ?)");
-                    insertStmt.setString(1, "Google User");
-                    insertStmt.setString(2, email);
-                    insertStmt.setString(3, "GOOGLE_AUTH_SSO");
-                    insertStmt.executeUpdate();
-                }
-                session.setAttribute("loggedUser", email);
-                response.sendRedirect("dashboard.jsp");
             }
-            conn.close();
-
-        } catch (Exception e) {
-            e.printStackTrace();
-            request.setAttribute("errorMessage", "SYSTEM ERROR: " + e.getMessage());
-            request.getRequestDispatcher("login.jsp").forward(request, response);
         }
+    }
+
+    private void handleGoogleLogin(Connection conn, String email, HttpSession session, HttpServletResponse response)
+            throws SQLException, IOException {
+        boolean exists;
+        try (PreparedStatement checkStmt = conn.prepareStatement("SELECT id FROM users WHERE email = ?")) {
+            checkStmt.setString(1, email);
+            try (ResultSet rs = checkStmt.executeQuery()) {
+                exists = rs.next();
+            }
+        }
+
+        if (!exists) {
+            try (PreparedStatement insertStmt = conn.prepareStatement(
+                    "INSERT INTO users (name, email, password) VALUES (?, ?, ?)")) {
+                insertStmt.setString(1, "Google User");
+                insertStmt.setString(2, email);
+                insertStmt.setString(3, "GOOGLE_AUTH_SSO");
+                insertStmt.executeUpdate();
+            }
+        }
+        session.setAttribute("loggedUser", email);
+        response.sendRedirect("dashboard.jsp");
     }
 }

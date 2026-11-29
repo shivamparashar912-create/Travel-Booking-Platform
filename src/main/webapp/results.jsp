@@ -240,61 +240,55 @@
             rzp1.open();
         }
 
-        // 4. HARDCODED OFFLINE ITINERARIES (FAILSAFE)
-        const offlineData = {
-            "Goa": "<b>Day 1:</b> Arrive via " + currentService + ", relax at Baga Beach & enjoy local seafood.<br><b>Day 2:</b> Rent a scooter, visit Fort Aguada and Chapora Fort.<br><b>Day 3:</b> Trek to Dudhsagar Waterfalls and explore spice plantations.<br><b>Day 4:</b> Visit the Basilica of Bom Jesus in Old Goa.<br><b>Day 5:</b> Morning shopping at Anjuna Flea Market, departure.",
-            "Maldives": "<b>Day 1:</b> Arrive via " + currentService + " & speed boat transfer to your overwater villa.<br><b>Day 2:</b> Morning Snorkeling at Banana Reef.<br><b>Day 3:</b> Relaxing Spa day and Sunset Dolphin Cruise.<br><b>Day 4:</b> Submarine tour and beachside BBQ dinner.<br><b>Day 5:</b> Morning leisure and departure to Male.",
-            "Dubai": "<b>Day 1:</b> Arrive via " + currentService + ", explore Dubai Mall & watch the Burj Khalifa fountains.<br><b>Day 2:</b> Afternoon Desert Safari with dune bashing and BBQ.<br><b>Day 3:</b> Visit the Palm Jumeirah and Atlantis waterpark.<br><b>Day 4:</b> Old Dubai tour (Gold Souk and Abra ride on Dubai Creek).<br><b>Day 5:</b> Shopping and departure.",
-            "Bali": "<b>Day 1:</b> Arrive via " + currentService + ", check into Ubud, visit the Monkey Forest.<br><b>Day 2:</b> Early morning Mount Batur sunrise trek.<br><b>Day 3:</b> Explore the Tegallalang Rice Terraces.<br><b>Day 4:</b> Move to Seminyak, watch the sunset at Uluwatu Temple.<br><b>Day 5:</b> Beach day and departure.",
-            "Paris": "<b>Day 1:</b> Arrive via " + currentService + " and Evening Seine River Cruise.<br><b>Day 2:</b> Visit the Eiffel Tower and Arc de Triomphe.<br><b>Day 3:</b> Full day at the Louvre Museum and Notre-Dame.<br><b>Day 4:</b> Day trip to the Palace of Versailles.<br><b>Day 5:</b> Montmartre walk, Sacré-Cœur, and departure.",
-            "Tokyo": "<b>Day 1:</b> Arrive via " + currentService + ", explore Shinjuku neon lights.<br><b>Day 2:</b> Shibuya Crossing and Meiji Shrine.<br><b>Day 3:</b> Morning at Tsukiji Outer Market, afternoon in Akihabara.<br><b>Day 4:</b> Visit Senso-ji Temple in Asakusa.<br><b>Day 5:</b> Tokyo Skytree and departure.",
-            "Swiss Alps": "<b>Day 1:</b> Arrive via " + currentService + " in Interlaken, walk by Lake Thun.<br><b>Day 2:</b> Train ride to Jungfraujoch (Top of Europe).<br><b>Day 3:</b> Cable car to Grindelwald First, cliff walk.<br><b>Day 4:</b> Explore Lauterbrunnen waterfalls.<br><b>Day 5:</b> Transfer to Zurich/Geneva for departure.",
-            "Kerala": "<b>Day 1:</b> Arrive via " + currentService + " in Kochi, see the Chinese Fishing Nets.<br><b>Day 2:</b> Drive to Munnar, explore the Tea Gardens.<br><b>Day 3:</b> Jeep safari in Thekkady Wildlife Sanctuary.<br><b>Day 4:</b> Overnight stay on an Alleppey Houseboat.<br><b>Day 5:</b> Morning canoe ride, departure.",
-            "Singapore": "<b>Day 1:</b> Arrive via " + currentService + ", visit Marina Bay Sands and Merlion Park.<br><b>Day 2:</b> Full day at Gardens by the Bay & Cloud Forest.<br><b>Day 3:</b> Sentosa Island & Universal Studios.<br><b>Day 4:</b> Night Safari at Singapore Zoo.<br><b>Day 5:</b> Shopping at Orchard Road, departure.",
-            "London": "<b>Day 1:</b> Arrive via " + currentService + ", ride the London Eye.<br><b>Day 2:</b> Buckingham Palace Guard Change, Westminster Abbey, Big Ben.<br><b>Day 3:</b> Explore the British Museum and Oxford Street.<br><b>Day 4:</b> Visit the Tower of London and Tower Bridge.<br><b>Day 5:</b> Hyde Park stroll, departure."
-        };
+        function escapeHtml(str) {
+            return String(str)
+                .replace(/&/g, "&amp;")
+                .replace(/</g, "&lt;")
+                .replace(/>/g, "&gt;")
+                .replace(/"/g, "&quot;")
+                .replace(/'/g, "&#39;");
+        }
 
-        // 5. GEMINI API REVERTED TO PREVIOUS MODEL
+        function formatItineraryHtml(text) {
+            return escapeHtml(text)
+                .replace(/\*\*(.*?)\*\*/g, '<b>$1</b>')
+                .replace(/\n/g, '<br>');
+        }
+
+        // 4. SERVER-SIDE GEMINI ITINERARY WITH OFFLINE FALLBACK
         async function loadItinerary() {
-            const apiKey = 'AQ.Ab8RN6K2HTnROEVs05z7iC3zcbK-jWSGiBnD6Wex9NrWnFUTfw';
-
-            let placesCount = "3 to 4";
-            if (tripDays <= 2) placesCount = "2 to 3";
-            else if (tripDays === 5) placesCount = "5 to 6";
-            else if (tripDays >= 10) placesCount = "exactly 10";
-
-            const promptStr = `Act as an expert travel guide. Create a ${tripDays}-day travel itinerary and route map for ${targetDest}.
-            Requirements:
-            1. You MUST include exactly ${placesCount} famous places in ${targetDest}.
-            2. Outline the best logical travel route between these places.
-            3. The user is arriving via ${currentService}.
-            Keep it highly structured, brief, and use HTML tags (<br>, <b>, <ul>, <li>) for styling.`;
-
+            const aiBody = document.getElementById("ai-body");
             try {
-                // REVERTED to gemini-1.5-flash which triggers the "High Demand" error
-                const response = await fetch("https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key=" + apiKey, {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ contents: [{ parts: [{ text: promptStr }] }] })
+                const response = await fetch("ItineraryServlet", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({
+                        mode: "itinerary",
+                        destination: targetDest,
+                        serviceType: currentService,
+                        duration: tripDays
+                    })
                 });
 
                 const data = await response.json();
-                if (!response.ok) throw new Error("API Traffic");
+                if (!response.ok || !data.success) {
+                    throw new Error(data.error || "Unable to load itinerary");
+                }
 
-                let aiText = data.candidates[0].content.parts[0].text;
-                aiText = aiText.replace(/\*\*(.*?)\*\*/g, '<b>$1</b>').replace(/\n/g, '<br>');
-                document.getElementById("ai-body").innerHTML = aiText;
-
+                const formatted = formatItineraryHtml(data.content || "");
+                if (data.fallback) {
+                    const notice = escapeHtml(data.notice || "High Demand: Instantly switched to Offline Guide");
+                    aiBody.innerHTML = `
+                        <div style="color:#d32f2f; font-weight:bold; margin-bottom:10px;">
+                            <i class="fa-solid fa-triangle-exclamation"></i> ${notice}
+                        </div>
+                        <p style="margin-top:0;">${formatted}</p>
+                    `;
+                } else {
+                    aiBody.innerHTML = formatted;
+                }
             } catch (e) {
-                // If API fails, pull from the hidden database
-                let fallbackText = offlineData[targetDest] || "<b>Day 1:</b> Arrive via " + currentService + " and explore local landmarks.<br><b>Day 2:</b> Full day sightseeing tour of major attractions.<br><b>Day 3:</b> Shopping, local cuisine, and departure.";
-
-                document.getElementById("ai-body").innerHTML = `
-                    <div style="color:#d32f2f; font-weight:bold; margin-bottom:10px;">
-                        <i class="fa-solid fa-triangle-exclamation"></i> High Demand: Instantly switched to Offline Guide
-                    </div>
-                    <p style="margin-top:0;">` + fallbackText + `</p>
-                `;
+                aiBody.innerHTML = `<div style="color:#d32f2f; font-weight:bold;">Unable to load itinerary right now. Please try again.</div>`;
             }
         }
 

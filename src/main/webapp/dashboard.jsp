@@ -193,34 +193,51 @@
             }
         }
 
+        function escapeHtml(str) {
+            return String(str)
+                .replace(/&/g, "&amp;")
+                .replace(/</g, "&lt;")
+                .replace(/>/g, "&gt;")
+                .replace(/"/g, "&quot;")
+                .replace(/'/g, "&#39;");
+        }
+
+        function formatAiText(text) {
+            return escapeHtml(text)
+                .replace(/\*\*(.*?)\*\*/g, '<b>$1</b>')
+                .replace(/\n/g, '<br>');
+        }
+
         async function askGemini() {
-            var input = document.getElementById("chatInput").value;
-            if(!input) return;
+            var inputEl = document.getElementById("chatInput");
+            var input = inputEl.value.trim();
+            if (!input) return;
             var chatBody = document.getElementById("chatBody");
-            chatBody.innerHTML += `<div class="user-msg">${input}</div><div class="bot-msg" id="loadingMsg">Typing...</div>`;
-            document.getElementById("chatInput").value = "";
+            chatBody.innerHTML += `<div class="user-msg">${escapeHtml(input)}</div><div class="bot-msg" id="loadingMsg">Typing...</div>`;
+            inputEl.value = "";
             chatBody.scrollTop = chatBody.scrollHeight;
 
-            const apiKey = 'AQ.Ab8RN6K2HTnROEVs05z7iC3zcbK-jWSGiBnD6Wex9NrWnFUTfw';
-
             try {
-                const response = await fetch("https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key=" + apiKey, {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ contents: [{ parts: [{ text: "You are a travel agent. Be concise. " + input }] }] })
+                const response = await fetch("ItineraryServlet", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ mode: "chat", message: input })
                 });
 
                 const data = await response.json();
-                if (!response.ok) throw new Error(data.error ? data.error.message : "API Error");
+                if (!response.ok || !data.success) {
+                    throw new Error(data.error || "Unable to reach AI Travel Assistant");
+                }
 
                 document.getElementById("loadingMsg").remove();
-                let aiResponse = data.candidates[0].content.parts[0].text;
-                aiResponse = aiResponse.replace(/\*\*(.*?)\*\*/g, '<b>$1</b>').replace(/\n/g, '<br>');
-
+                const aiResponse = formatAiText(data.content || "");
                 chatBody.innerHTML += `<div class="bot-msg">${aiResponse}</div>`;
                 chatBody.scrollTop = chatBody.scrollHeight;
-            } catch(e) {
-                document.getElementById("loadingMsg").innerHTML = `<b style='color:red;'>Google Error:</b> ${e.message}`;
+            } catch (e) {
+                const loading = document.getElementById("loadingMsg");
+                if (loading) {
+                    loading.innerHTML = `<b style='color:red;'>Assistant Error:</b> ${escapeHtml(e.message)}`;
+                }
             }
         }
     </script>
