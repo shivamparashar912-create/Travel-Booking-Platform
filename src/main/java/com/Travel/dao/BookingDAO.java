@@ -1,46 +1,27 @@
 package com.Travel.dao;
 
-import com.Travel.config.DBConnection;
+import com.Travel.model.Booking;
 
-import java.sql.Connection;
-import java.sql.PreparedStatement;
-import java.sql.SQLException;
-import java.util.logging.Level;
-import java.util.logging.Logger;
+import java.util.List;
 
 /**
- * Data Access Object for travel booking records.
+ * Data Access Object interface for {@link Booking} persistence operations.
  */
-public class BookingDAO {
-
-    private static final Logger LOGGER = Logger.getLogger(BookingDAO.class.getName());
+public interface BookingDAO {
 
     /**
-     * Inserts a booking record into the {@code bookings} table.
+     * Persists a new booking record in the database.
      *
-     * @param email       traveler email address
-     * @param destination destination name
-     * @param travelDate  requested travel date
-     * @param travellers  number of travellers
-     * @return {@code true} if the insert succeeded; {@code false} otherwise
+     * @param booking booking domain object to save
+     * @return {@code true} if the booking was persisted; {@code false} otherwise
      */
-    public boolean createBooking(String email, String destination, String travelDate, String travellers) {
-        String sql = "INSERT INTO bookings (user_email, destination, travel_date, travellers) VALUES (?, ?, ?, ?)";
+    boolean createBooking(Booking booking);
 
-        try (Connection conn = DBConnection.getConnection();
-             PreparedStatement stmt = conn.prepareStatement(sql)) {
-
-            stmt.setString(1, email);
-            stmt.setString(2, destination);
-            stmt.setString(3, travelDate);
-            stmt.setString(4, travellers);
-
-            int rowsAffected = stmt.executeUpdate();
-            return rowsAffected > 0;
-
-        } catch (SQLException e) {
-            LOGGER.log(Level.SEVERE, "Error creating booking", e);
-            return false;
-        }
-    }
+    /**
+     * Retrieves all bookings placed by the traveler with the given email address.
+     *
+     * @param email traveler email address
+     * @return list of matching bookings ordered newest first
+     */
+    List<Booking> findByTravelerEmail(String email);
 }

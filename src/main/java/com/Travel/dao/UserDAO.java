@@ -1,43 +1,44 @@
 package com.Travel.dao;
 
-import com.Travel.config.DBConnection;
+import com.Travel.model.User;
 
-import java.sql.Connection;
-import java.sql.PreparedStatement;
-import java.sql.ResultSet;
-import java.sql.SQLException;
-import java.util.logging.Level;
-import java.util.logging.Logger;
+import java.util.Optional;
 
 /**
- * Data Access Object for user account persistence and credential lookup.
+ * Data Access Object interface for {@link User} persistence operations.
  */
-public class UserDAO {
-
-    private static final Logger LOGGER = Logger.getLogger(UserDAO.class.getName());
+public interface UserDAO {
 
     /**
-     * Checks whether a user exists with the given email and password.
+     * Finds a user by unique email address.
+     *
+     * @param email user email address
+     * @return {@link Optional} containing the matching user, or empty if not found
+     */
+    Optional<User> findByEmail(String email);
+
+    /**
+     * Checks whether a user account exists for the given email address.
+     *
+     * @param email user email address
+     * @return {@code true} if an account exists; {@code false} otherwise
+     */
+    boolean existsByEmail(String email);
+
+    /**
+     * Verifies whether a user exists with matching email and password credentials.
      *
      * @param email    user email address
      * @param password user password
-     * @return {@code true} if matching credentials exist; {@code false} otherwise
+     * @return {@code true} if credentials match; {@code false} otherwise
      */
-    public boolean authenticateUser(String email, String password) {
-        String sql = "SELECT id FROM users WHERE email = ? AND password = ?";
+    boolean authenticateUser(String email, String password);
 
-        try (Connection conn = DBConnection.getConnection();
-             PreparedStatement stmt = conn.prepareStatement(sql)) {
-
-            stmt.setString(1, email);
-            stmt.setString(2, password);
-
-            try (ResultSet rs = stmt.executeQuery()) {
-                return rs.next();
-            }
-        } catch (SQLException e) {
-            LOGGER.log(Level.SEVERE, "Error authenticating user", e);
-            return false;
-        }
-    }
+    /**
+     * Persists a new {@link User} record and populates its generated ID.
+     *
+     * @param user user entity to save
+     * @return saved user with generated ID
+     */
+    User save(User user);
 }
