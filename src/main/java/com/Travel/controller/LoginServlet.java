@@ -1,6 +1,6 @@
 package com.Travel.controller;
 
-import com.Travel.config.DBUtil;
+import com.Travel.config.DBConnection;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.annotation.WebServlet;
 import jakarta.servlet.http.HttpServlet;
@@ -39,7 +39,7 @@ public class LoginServlet extends HttpServlet {
         String password = request.getParameter("password");
         HttpSession session = request.getSession();
 
-        try (Connection conn = DBUtil.getConnection()) {
+        try (Connection conn = DBConnection.getConnection()) {
             if ("SIGNUP".equals(action)) {
                 handleSignup(conn, email, password, session, request, response);
             } else if ("LOGIN".equals(action)) {
