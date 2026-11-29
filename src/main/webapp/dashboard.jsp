@@ -1,5 +1,14 @@
 <%@ page contentType="text/html;charset=UTF-8" language="java" %>
-<% if (session.getAttribute("loggedUser") == null) { response.sendRedirect("login.jsp"); return; } %>
+<%@ page import="com.Travel.util.HtmlEscapeUtil" %>
+<%
+    String loggedUser = (String) session.getAttribute("loggedUser");
+    if (loggedUser == null) {
+        response.sendRedirect("login.jsp");
+        return;
+    }
+    String bookingSuccess = (String) request.getAttribute("bookingSuccess");
+    String bookingError = (String) request.getAttribute("bookingError");
+%>
 <!DOCTYPE html>
 <html>
 <head>
@@ -54,10 +63,10 @@
     <div class="navbar">
         <h2 style="margin:0;"><i class="fa-solid fa-plane-departure"></i> TravelPlatform</h2>
         <div class="nav-links">
-            <span style="margin-right: 20px;"><i class="fa-solid fa-user"></i> <%= session.getAttribute("loggedUser") %></span>
-            <a onclick="document.getElementById('historyModal').style.display='flex'"><i class="fa-solid fa-clock-rotate-left"></i> My Trips & Transactions</a>
+            <span style="margin-right: 20px;"><i class="fa-solid fa-user"></i> <%= HtmlEscapeUtil.escapeHtml(loggedUser) %></span>
+            <a onclick="openHistoryModal()"><i class="fa-solid fa-clock-rotate-left"></i> My Trips &amp; Transactions</a>
             <a href="mailto:shivamparashar912@gmail.com"><i class="fa-solid fa-headset"></i> Support</a>
-            <a href="login.jsp" style="background: #d32f2f; padding: 5px 10px; border-radius: 4px;">Log Out</a>
+            <a href="LogoutServlet" style="background: #d32f2f; padding: 5px 10px; border-radius: 4px;">Log Out</a>
         </div>
     </div>
     <div class="hero"></div>
@@ -92,20 +101,25 @@
     </div>
 
     <h3 style="text-align:center;">Top Destinations (Dynamic AI Itinerary Included)</h3>
+    <% if (bookingSuccess != null) { %>
+    <div style="max-width:1200px; margin:0 auto 15px; background:#e8f5e9; color:#2e7d32; padding:12px 18px; border-radius:8px; font-weight:600;">
+        <%= HtmlEscapeUtil.escapeHtml(bookingSuccess) %>
+    </div>
+    <% } %>
+    <% if (bookingError != null) { %>
+    <div style="max-width:1200px; margin:0 auto 15px; background:#ffebee; color:#c62828; padding:12px 18px; border-radius:8px; font-weight:600;">
+        <%= HtmlEscapeUtil.escapeHtml(bookingError) %>
+    </div>
+    <% } %>
     <div class="grid" id="destGrid">
         <!-- Dynamically injected via JavaScript below to keep code clean -->
     </div>
 
     <div id="historyModal" class="modal">
         <div class="modal-content">
-            <h2 style="margin-top:0; color:#004080;">Your Travel & Transaction History</h2>
-            <div class="history-item">
-                <b>Flight to Mumbai (Vistara UK-988)</b><br>
-                <span style="color:#666; font-size:14px;">Transaction ID: pay_LMN890xyz | Amount: ₹5,400 | Status: <b style="color:green;">Success</b></span>
-            </div>
-            <div class="history-item">
-                <b>Taj Exotica Resort, Goa (Premium)</b><br>
-                <span style="color:#666; font-size:14px;">Transaction ID: pay_PQR123abc | Amount: ₹15,400 | Status: <b style="color:green;">Success</b></span>
+            <h2 style="margin-top:0; color:#004080;">Your Travel &amp; Transaction History</h2>
+            <div id="historyContent" style="max-height: 360px; overflow-y: auto;">
+                <p style="color:#666;">Loading your trips and transactions...</p>
             </div>
             <div style="text-align:right; margin-top:20px;">
                 <button onclick="document.getElementById('historyModal').style.display='none'" style="padding:10px 20px; background:#d32f2f; color:white; border:none; border-radius:5px; cursor:pointer;">Close</button>
@@ -139,12 +153,14 @@
 
         const grid = document.getElementById("destGrid");
         destinations.forEach((dest, index) => {
+            const safeName = dest.name.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+            const encodedName = encodeURIComponent(dest.name);
             grid.innerHTML += `
                 <div class="card">
-                    <img src="`+dest.img+`">
+                    <img src="${dest.img}" alt="${safeName}">
                     <div class="card-details">
-                        <div class="card-title">`+dest.name+`</div>
-                        <select id="srv-`+index+`" class="card-select">
+                        <div class="card-title">${safeName}</div>
+                        <select id="srv-${index}" class="card-select">
                             <option value="Flight">✈️ Flights</option>
                             <option value="Hotel">🏨 Hotels</option>
                             <option value="Homestay">🏡 Homestays</option>
@@ -152,13 +168,66 @@
                             <option value="Bus">🚌 Buses</option>
                             <option value="Cab">🚕 Cabs</option>
                         </select>
-                        <button class="card-btn" onclick="window.location.href='SearchServlet?origin=Delhi&duration=5&travelClass=Economy&destination=`+dest.name+`&serviceType=' + document.getElementById('srv-`+index+`').value">
+                        <button class="card-btn" onclick="window.location.href='SearchServlet?origin=Delhi&duration=5&travelClass=Economy&destination=${encodedName}&serviceType=' + encodeURIComponent(document.getElementById('srv-${index}').value)">
                             Explore
                         </button>
                     </div>
                 </div>
             `;
         });
+
+        async function openHistoryModal() {
+            const modal = document.getElementById("historyModal");
+            const container = document.getElementById("historyContent");
+            modal.style.display = "flex";
+            container.innerHTML = "<p style='color:#666;'>Loading your trips and transactions...</p>";
+
+            try {
+                const response = await fetch("HistoryServlet");
+                if (response.status === 401) {
+                    window.location.href = "login.jsp";
+                    return;
+                }
+                const data = await response.json();
+                if (!response.ok || !data.success) {
+                    throw new Error(data.error || "Unable to load history");
+                }
+
+                const txs = data.transactions || [];
+                const bookings = data.bookings || [];
+                if (txs.length === 0 && bookings.length === 0) {
+                    container.innerHTML = "<p style='color:#666;'>No trips or transactions found yet.</p>";
+                    return;
+                }
+
+                let html = "";
+                txs.forEach(tx => {
+                    html += `
+                        <div class="history-item">
+                            <b>${escapeHtml(tx.itemName || "Travel Booking")}</b><br>
+                            <span style="color:#666; font-size:14px;">
+                                Transaction ID: ${escapeHtml(tx.paymentId)} |
+                                Amount: ₹${escapeHtml(tx.amount)} |
+                                Status: <b style="color:green;">${escapeHtml(tx.status)}</b>
+                            </span>
+                        </div>
+                    `;
+                });
+                bookings.forEach(b => {
+                    html += `
+                        <div class="history-item">
+                            <b>${escapeHtml(b.destination || "Trip")}</b><br>
+                            <span style="color:#666; font-size:14px;">
+                                Booking #${escapeHtml(b.id)} | Status: <b>${escapeHtml(b.status)}</b>
+                            </span>
+                        </div>
+                    `;
+                });
+                container.innerHTML = html;
+            } catch (e) {
+                container.innerHTML = `<p style="color:#c62828;">${escapeHtml(e.message)}</p>`;
+            }
+        }
 
         function switchTab(service, label1, label2) {
             document.querySelectorAll('.widget-nav div').forEach(t => t.classList.remove('active'));

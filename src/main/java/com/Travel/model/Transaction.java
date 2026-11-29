@@ -9,8 +9,10 @@ import java.time.LocalDateTime;
 public class Transaction {
 
     private int id;
-    private int bookingId;
+    private Integer bookingId;
+    private int userId;
     private String userEmail;
+    private String itemName;
     private String paymentId;
     private String orderId;
     private BigDecimal amount;
@@ -27,18 +29,20 @@ public class Transaction {
     /**
      * Creates a {@link Transaction} with payment gateway details.
      *
-     * @param bookingId associated booking ID
+     * @param bookingId associated booking ID (nullable)
      * @param userEmail payer email address
+     * @param itemName  booked item description
      * @param paymentId gateway payment identifier (e.g., Razorpay payment ID)
      * @param orderId   gateway order identifier
      * @param amount    payment amount
      * @param currency  three-letter ISO currency code (e.g., {@code INR})
-     * @param status    transaction status (e.g., {@code SUCCESS}, {@code FAILED})
+     * @param status    transaction status (e.g., {@code success}, {@code failed})
      */
-    public Transaction(int bookingId, String userEmail, String paymentId, String orderId,
-                       BigDecimal amount, String currency, String status) {
+    public Transaction(Integer bookingId, String userEmail, String itemName, String paymentId,
+                       String orderId, BigDecimal amount, String currency, String status) {
         this.bookingId = bookingId;
         this.userEmail = userEmail;
+        this.itemName = itemName;
         this.paymentId = paymentId;
         this.orderId = orderId;
         this.amount = amount;
@@ -65,21 +69,39 @@ public class Transaction {
     }
 
     /**
-     * Returns the associated booking ID.
+     * Returns the associated booking ID, if any.
      *
-     * @return booking ID
+     * @return booking ID or {@code null}
      */
-    public int getBookingId() {
+    public Integer getBookingId() {
         return bookingId;
     }
 
     /**
      * Sets the associated booking ID.
      *
-     * @param bookingId booking ID
+     * @param bookingId booking ID or {@code null}
      */
-    public void setBookingId(int bookingId) {
+    public void setBookingId(Integer bookingId) {
         this.bookingId = bookingId;
+    }
+
+    /**
+     * Returns the database ID of the user who paid.
+     *
+     * @return user ID
+     */
+    public int getUserId() {
+        return userId;
+    }
+
+    /**
+     * Sets the database ID of the user who paid.
+     *
+     * @param userId user ID
+     */
+    public void setUserId(int userId) {
+        this.userId = userId;
     }
 
     /**
@@ -98,6 +120,24 @@ public class Transaction {
      */
     public void setUserEmail(String userEmail) {
         this.userEmail = userEmail;
+    }
+
+    /**
+     * Returns the booked item description.
+     *
+     * @return item name
+     */
+    public String getItemName() {
+        return itemName;
+    }
+
+    /**
+     * Sets the booked item description.
+     *
+     * @param itemName item name
+     */
+    public void setItemName(String itemName) {
+        this.itemName = itemName;
     }
 
     /**

@@ -58,9 +58,10 @@ public final class JsonUtil {
     }
 
     /**
-     * Builds a JSON response payload from a map of key-value pairs.
+     * Builds a JSON response payload from a map of key-value pairs, supporting
+     * nested {@link Map}, {@link List}, {@link Boolean}, {@link Number}, {@link String}, and {@code null}.
      *
-     * @param fields map of JSON fields (values may be String, Boolean, Number, or null)
+     * @param fields map of JSON fields
      * @return serialized JSON object string
      */
     public static String toJsonObject(Map<String, Object> fields) {
@@ -72,17 +73,32 @@ public final class JsonUtil {
             }
             first = false;
             sb.append('"').append(escape(entry.getKey())).append("\":");
-            Object val = entry.getValue();
-            if (val == null) {
-                sb.append("null");
-            } else if (val instanceof Boolean || val instanceof Number) {
-                sb.append(val);
-            } else {
-                sb.append('"').append(escape(val.toString())).append('"');
-            }
+            appendJsonValue(sb, entry.getValue());
         }
         sb.append('}');
         return sb.toString();
+    }
+
+    @SuppressWarnings("unchecked")
+    private static void appendJsonValue(StringBuilder sb, Object val) {
+        if (val == null) {
+            sb.append("null");
+        } else if (val instanceof Boolean || val instanceof Number) {
+            sb.append(val);
+        } else if (val instanceof Map<?, ?> mapVal) {
+            sb.append(toJsonObject((Map<String, Object>) mapVal));
+        } else if (val instanceof List<?> listVal) {
+            sb.append('[');
+            for (int i = 0; i < listVal.size(); i++) {
+                if (i > 0) {
+                    sb.append(',');
+                }
+                appendJsonValue(sb, listVal.get(i));
+            }
+            sb.append(']');
+        } else {
+            sb.append('"').append(escape(val.toString())).append('"');
+        }
     }
 
     /**

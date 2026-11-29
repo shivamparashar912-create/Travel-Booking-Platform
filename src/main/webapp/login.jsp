@@ -1,4 +1,13 @@
 <%@ page contentType="text/html;charset=UTF-8" language="java" %>
+<%@ page import="com.Travel.config.AppConfig" %>
+<%@ page import="com.Travel.util.HtmlEscapeUtil" %>
+<%
+    String errorMsg = (String) request.getAttribute("errorMessage");
+    String googleClientId = AppConfig.getGoogleClientId();
+    if (googleClientId == null) {
+        googleClientId = "";
+    }
+%>
 <!DOCTYPE html>
 <html>
 <head>
@@ -23,7 +32,7 @@
         .submit-btn { width: 100%; padding: 12px; background: #d32f2f; color: white; border: none; border-radius: 6px; font-weight: bold; cursor: pointer; margin-top: 10px; }
         .otp-btn { width: 100%; padding: 10px; background: #2196f3; color: white; border: none; border-radius: 6px; font-weight: bold; cursor: pointer; margin-top: 5px; }
 
-        .error-msg { background: #ffebee; color: #c62828; padding: 10px; border-radius: 4px; margin-bottom: 15px; font-size: 13px; font-weight: bold; display: <%= request.getAttribute("errorMessage") != null ? "block" : "none" %>; }
+        .error-msg { background: #ffebee; color: #c62828; padding: 10px; border-radius: 4px; margin-bottom: 15px; font-size: 13px; font-weight: bold; display: <%= errorMsg != null ? "block" : "none" %>; }
 
         .divider { display: flex; align-items: center; margin: 20px 0; color: #888; font-size: 12px; }
         .divider::before, .divider::after { content: ''; flex: 1; border-bottom: 1px solid #ccc; }
@@ -36,7 +45,7 @@
         <h2 style="margin-top:0; color:#333;">TravelPlatform</h2>
 
         <!-- Error Message Display -->
-        <div class="error-msg"><%= request.getAttribute("errorMessage") %></div>
+        <div class="error-msg"><%= errorMsg != null ? HtmlEscapeUtil.escapeHtml(errorMsg) : "" %></div>
 
         <!-- Login / Signup Tabs -->
         <div class="tab-container">
@@ -79,18 +88,16 @@
         <div class="divider">OR CONTINUE WITH</div>
 
         <!-- Official Google Sign-In -->
-        <!-- REPLACE THE data-client_id BELOW WITH YOUR REAL KEY -->
         <div id="g_id_onload"
-             data-client_id="862287895475-2clntu7vofsh69v0q4f5mfhuhc28d3m0.apps.googleusercontent.com"
+             data-client_id="<%= HtmlEscapeUtil.escapeHtml(googleClientId) %>"
              data-context="signin" data-ux_mode="popup" data-callback="handleGoogleLogin" data-auto_prompt="false">
         </div>
         <div class="g_id_signin" data-type="standard" data-shape="rectangular" data-theme="outline" data-text="signin_with" data-size="large" data-logo_alignment="center" style="display:flex; justify-content:center;"></div>
 
-        <!-- Hidden form for Google -->
+        <!-- Hidden form for Google ID Token -->
         <form id="googleForm" action="LoginServlet" method="POST" style="display:none;">
             <input type="hidden" name="action" value="GOOGLE">
-            <input type="hidden" name="email" id="googleEmail">
-            <input type="hidden" name="password" value="GOOGLE_SSO_BYPASS">
+            <input type="hidden" name="idToken" id="googleIdToken">
         </form>
     </div>
 
@@ -136,10 +143,9 @@
             }
         }
 
-        // Google Login Logic
+        // Google Login Logic: send raw ID token to server for verification
         function handleGoogleLogin(response) {
-            const payload = JSON.parse(atob(response.credential.split('.')[1]));
-            document.getElementById('googleEmail').value = payload.email;
+            document.getElementById('googleIdToken').value = response.credential;
             document.getElementById('googleForm').submit();
         }
     </script>

@@ -67,6 +67,36 @@ CREATE TABLE IF NOT EXISTS `bookings` (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- ---------------------------------------------------------------------------
+-- Table: transactions
+-- ---------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS `transactions` (
+  `id` INT NOT NULL AUTO_INCREMENT,
+  `booking_id` INT NULL,
+  `user_id` INT NOT NULL,
+  `razorpay_order_id` VARCHAR(100) NOT NULL,
+  `razorpay_payment_id` VARCHAR(100) NOT NULL,
+  `item_name` VARCHAR(255) NOT NULL,
+  `amount` DECIMAL(10, 2) NOT NULL,
+  `currency` VARCHAR(10) NOT NULL DEFAULT 'INR',
+  `status` ENUM('created', 'success', 'failed') NOT NULL DEFAULT 'success',
+  `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_transactions_payment_id` (`razorpay_payment_id`),
+  KEY `idx_transactions_order_id` (`razorpay_order_id`),
+  KEY `idx_transactions_user_created` (`user_id`, `created_at`),
+  KEY `idx_transactions_booking_id` (`booking_id`),
+  CONSTRAINT `chk_transactions_amount_non_negative` CHECK (`amount` >= 0),
+  CONSTRAINT `fk_transactions_user`
+    FOREIGN KEY (`user_id`) REFERENCES `users` (`id`)
+    ON DELETE RESTRICT
+    ON UPDATE CASCADE,
+  CONSTRAINT `fk_transactions_booking`
+    FOREIGN KEY (`booking_id`) REFERENCES `bookings` (`id`)
+    ON DELETE SET NULL
+    ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ---------------------------------------------------------------------------
 -- Sample Seed Data (idempotent; placeholder password hashes only)
 -- ---------------------------------------------------------------------------
 INSERT IGNORE INTO `users` (`id`, `name`, `email`, `password`, `role`) VALUES

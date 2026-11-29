@@ -58,6 +58,7 @@ public class LoginServlet extends HttpServlet {
         String name = request.getParameter("name");
         String email = request.getParameter("email");
         String password = request.getParameter("password");
+        String idToken = request.getParameter("idToken");
 
         try {
             User user;
@@ -66,13 +67,16 @@ public class LoginServlet extends HttpServlet {
             } else if ("LOGIN".equals(action)) {
                 user = userService.login(email, password);
             } else if ("GOOGLE".equals(action)) {
-                user = userService.loginWithGoogle(email);
+                user = userService.loginWithGoogle(idToken);
             } else {
                 forwardWithError(request, response, "Invalid authentication action.");
                 return;
             }
 
-            HttpSession session = request.getSession();
+            HttpSession session = request.getSession(true);
+            if (!session.isNew()) {
+                request.changeSessionId();
+            }
             session.setAttribute("loggedUser", user.getEmail());
             response.sendRedirect("dashboard.jsp");
         } catch (ValidationException | DuplicateUserException | AuthenticationException e) {

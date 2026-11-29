@@ -41,4 +41,13 @@ public interface UserDAO {
      * @return saved user with generated ID
      */
     User save(User user);
+
+    /**
+     * Updates the stored password hash for an existing user.
+     *
+     * @param userId          database user ID
+     * @param newPasswordHash BCrypt password hash
+     * @return {@code true} if the row was updated; {@code false} otherwise
+     */
+    boolean updatePassword(int userId, String newPasswordHash);
 }

@@ -1,13 +1,19 @@
 <%@ page contentType="text/html;charset=UTF-8" language="java" %>
+<%@ page import="com.Travel.util.HtmlEscapeUtil" %>
 <%
+    if (session.getAttribute("loggedUser") == null) {
+        response.sendRedirect("login.jsp");
+        return;
+    }
+
     String serviceType = request.getParameter("serviceType");
-    if (serviceType == null || serviceType.isEmpty()) serviceType = "Flight";
+    if (serviceType == null || serviceType.isBlank()) serviceType = "Flight";
 
     String destination = request.getParameter("destination");
-    if (destination == null || destination.isEmpty()) destination = "Goa";
+    if (destination == null || destination.isBlank()) destination = "Goa";
 
     String durationStr = request.getParameter("duration");
-    if (durationStr == null || durationStr.isEmpty()) durationStr = "5";
+    if (durationStr == null || durationStr.isBlank()) durationStr = "5";
 %>
 <!DOCTYPE html>
 <html>
@@ -75,10 +81,10 @@
 
         <!-- Main Content Area -->
         <div class="main-content">
-            <h2 style="margin-top:0;">Available <%= serviceType %>s for <%= destination %></h2>
+            <h2 style="margin-top:0;">Available <%= HtmlEscapeUtil.escapeHtml(serviceType) %>s for <%= HtmlEscapeUtil.escapeHtml(destination) %></h2>
 
             <div class="ai-banner">
-                <h4><i class="fa-solid fa-wand-magic-sparkles"></i> Live <%= durationStr %>-Day AI Itinerary & Route Map</h4>
+                <h4><i class="fa-solid fa-wand-magic-sparkles"></i> Live <%= HtmlEscapeUtil.escapeHtml(durationStr) %>-Day AI Itinerary &amp; Route Map</h4>
                 <div id="ai-body" style="line-height:1.6;">Generating custom itinerary... <i class="fa-solid fa-spinner fa-spin"></i></div>
             </div>
 
@@ -87,9 +93,9 @@
     </div>
 
     <script>
-        const currentService = "<%= serviceType %>";
-        const targetDest = "<%= destination %>";
-        const tripDays = parseInt("<%= durationStr %>") || 5;
+        const currentService = "<%= HtmlEscapeUtil.escapeJs(serviceType) %>";
+        const targetDest = "<%= HtmlEscapeUtil.escapeJs(destination) %>";
+        const tripDays = parseInt("<%= HtmlEscapeUtil.escapeJs(durationStr) %>", 10) || 5;
 
         // 1. DUMMY DATABASE
         const database = {
@@ -191,17 +197,19 @@
 
             filtered.forEach(item => {
                 let badge = !item.available ? `<span class="sold-out-badge">SOLD OUT</span>` : "";
-                let btnAttr = !item.available ? "disabled" : `onclick="payWithRazorpay('${item.name}', ${item.price})"`;
+                let btnAttr = !item.available
+                    ? "disabled"
+                    : `data-item-name="${escapeHtml(item.name)}" data-item-price="${Number(item.price)}"`;
                 let btnText = !item.available ? "UNAVAILABLE" : "BOOK NOW";
 
                 container.innerHTML += `
                     <div class="result-card">
                         <div class="result-info">
-                            <h3><i class="fa-solid fa-star" style="color:#ffc107; font-size:16px;"></i> ${item.name} ${badge}</h3>
-                            <p>${item.desc}</p>
+                            <h3><i class="fa-solid fa-star" style="color:#ffc107; font-size:16px;"></i> ${escapeHtml(item.name)} ${badge}</h3>
+                            <p>${escapeHtml(item.desc)}</p>
                         </div>
                         <div class="price-section">
-                            <h2>₹${item.price}</h2>
+                            <h2>₹${Number(item.price)}</h2>
                             <button class="book-btn" ${btnAttr}>${btnText}</button>
                         </div>
                     </div>
@@ -209,35 +217,86 @@
             });
         }
 
-        // 3. PERMANENT REAL RAZORPAY INTEGRATION
-        function payWithRazorpay(itemName, price) {
-            var options = {
-                // REPLACE THIS WITH YOUR ACTUAL RAZORPAY TEST KEY ID
-                "key": "rzp_test_Tl3IuLXmtMZWRP",
-                "amount": price * 100, // Amount is in paise
-                "currency": "INR",
-                "name": "TravelPlatform",
-                "description": "Booking: " + itemName,
-                "image": "https://cdn-icons-png.flaticon.com/512/3125/3125713.png",
-                "handler": function (response) {
-                    // This runs automatically when Razorpay succeeds
-                    alert("Payment Successful!\nTransaction ID: " + response.razorpay_payment_id);
-                    window.location.href = "dashboard.jsp";
-                },
-                "prefill": {
-                    "name": "Shivam Sharma",
-                    "email": "shivam123@gmail.com",
-                    "contact": "9999999999"
-                },
-                "theme": {
-                    "color": "#002b5c"
+        document.getElementById("resultsList").addEventListener("click", function (event) {
+            const btn = event.target.closest(".book-btn");
+            if (!btn || btn.disabled) return;
+            const itemName = btn.getAttribute("data-item-name");
+            const price = parseInt(btn.getAttribute("data-item-price"), 10);
+            if (itemName && price > 0) {
+                payWithRazorpay(itemName, price);
+            }
+        });
+
+        // 3. SERVER-SIDE ORDER + HMAC-SHA256 VERIFIED RAZORPAY INTEGRATION
+        async function payWithRazorpay(itemName, price) {
+            try {
+                const orderRes = await fetch("PaymentServlet", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({
+                        action: "createOrder",
+                        itemName: itemName,
+                        amount: price
+                    })
+                });
+
+                if (orderRes.status === 401) {
+                    window.location.href = "login.jsp";
+                    return;
                 }
-            };
-            var rzp1 = new Razorpay(options);
-            rzp1.on('payment.failed', function (response){
-                alert("Payment Failed. Reason: " + response.error.description);
-            });
-            rzp1.open();
+
+                const orderData = await orderRes.json();
+                if (!orderRes.ok || !orderData.success) {
+                    alert("Could not start payment: " + (orderData.error || "Unknown error"));
+                    return;
+                }
+
+                var options = {
+                    "key": orderData.keyId,
+                    "amount": orderData.amount,
+                    "currency": orderData.currency,
+                    "order_id": orderData.orderId,
+                    "name": "TravelPlatform",
+                    "description": "Booking: " + itemName,
+                    "image": "https://cdn-icons-png.flaticon.com/512/3125/3125713.png",
+                    "handler": async function (response) {
+                        const verifyRes = await fetch("PaymentServlet", {
+                            method: "POST",
+                            headers: { "Content-Type": "application/json" },
+                            body: JSON.stringify({
+                                action: "verify",
+                                itemName: itemName,
+                                amount: price,
+                                razorpay_order_id: response.razorpay_order_id,
+                                razorpay_payment_id: response.razorpay_payment_id,
+                                razorpay_signature: response.razorpay_signature
+                            })
+                        });
+
+                        const verifyData = await verifyRes.json();
+                        if (!verifyRes.ok || !verifyData.success) {
+                            alert("Payment Verification Failed: " + (verifyData.error || "Invalid signature"));
+                            return;
+                        }
+
+                        alert("Payment Verified & Booking Confirmed!\nTransaction ID: " + response.razorpay_payment_id);
+                        window.location.href = "dashboard.jsp";
+                    },
+                    "prefill": {
+                        "email": orderData.userEmail || ""
+                    },
+                    "theme": {
+                        "color": "#002b5c"
+                    }
+                };
+                var rzp1 = new Razorpay(options);
+                rzp1.on('payment.failed', function (response) {
+                    alert("Payment Failed. Reason: " + response.error.description);
+                });
+                rzp1.open();
+            } catch (e) {
+                alert("Payment initialization failed: " + e.message);
+            }
         }
 
         function escapeHtml(str) {

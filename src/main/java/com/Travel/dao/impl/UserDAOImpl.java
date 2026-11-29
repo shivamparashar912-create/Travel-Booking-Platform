@@ -4,6 +4,7 @@ import com.Travel.config.DBConnection;
 import com.Travel.dao.UserDAO;
 import com.Travel.exception.DataAccessException;
 import com.Travel.model.User;
+import com.Travel.util.PasswordUtil;
 
 import java.sql.Connection;
 import java.sql.PreparedStatement;
@@ -21,10 +22,10 @@ public class UserDAOImpl implements UserDAO {
             "SELECT id, name, email, password, role FROM users WHERE email = ?";
     private static final String EXISTS_BY_EMAIL_SQL =
             "SELECT 1 FROM users WHERE email = ?";
-    private static final String AUTHENTICATE_SQL =
-            "SELECT id FROM users WHERE email = ? AND password = ?";
     private static final String INSERT_USER_SQL =
             "INSERT INTO users (name, email, password, role) VALUES (?, ?, ?, ?)";
+    private static final String UPDATE_PASSWORD_SQL =
+            "UPDATE users SET password = ? WHERE id = ?";
 
     /**
      * {@inheritDoc}
@@ -75,17 +76,9 @@ public class UserDAOImpl implements UserDAO {
      */
     @Override
     public boolean authenticateUser(String email, String password) {
-        try (Connection conn = DBConnection.getConnection();
-             PreparedStatement stmt = conn.prepareStatement(AUTHENTICATE_SQL)) {
-
-            stmt.setString(1, email);
-            stmt.setString(2, password);
-            try (ResultSet rs = stmt.executeQuery()) {
-                return rs.next();
-            }
-        } catch (SQLException e) {
-            throw new DataAccessException("Failed to authenticate user.", e);
-        }
+        return findByEmail(email)
+                .map(user -> PasswordUtil.verifyPassword(password, user.getPassword()))
+                .orElse(false);
     }
 
     /**
@@ -112,6 +105,22 @@ public class UserDAOImpl implements UserDAO {
             return user;
         } catch (SQLException e) {
             throw new DataAccessException("Failed to save user.", e);
+        }
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    @Override
+    public boolean updatePassword(int userId, String newPasswordHash) {
+        try (Connection conn = DBConnection.getConnection();
+             PreparedStatement stmt = conn.prepareStatement(UPDATE_PASSWORD_SQL)) {
+
+            stmt.setString(1, newPasswordHash);
+            stmt.setInt(2, userId);
+            return stmt.executeUpdate() > 0;
+        } catch (SQLException e) {
+            throw new DataAccessException("Failed to update user password.", e);
         }
     }
 }
