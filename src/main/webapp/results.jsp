@@ -16,45 +16,19 @@
     if (durationStr == null || durationStr.isBlank()) durationStr = "5";
 %>
 <!DOCTYPE html>
-<html>
+<html lang="en">
 <head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Results - TravelPlatform</title>
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
-    <!-- REAL RAZORPAY SCRIPT -->
+    <link rel="stylesheet" href="css/style.css">
     <script src="https://checkout.razorpay.com/v1/checkout.js"></script>
-    <style>
-        body { font-family: 'Segoe UI', Tahoma, sans-serif; background-color: #f2f2f2; margin: 0; }
-        .navbar { background: #002b5c; padding: 20px 40px; display: flex; justify-content: space-between; align-items: center; color: white; }
-        .back-btn { background: #d32f2f; color: white; padding: 10px 20px; border-radius: 5px; text-decoration: none; font-weight: bold; }
-
-        .layout-container { display: flex; max-width: 1300px; margin: 30px auto; gap: 20px; padding: 0 20px; }
-
-        .sidebar { width: 250px; background: white; padding: 20px; border-radius: 10px; box-shadow: 0 4px 10px rgba(0,0,0,0.1); height: fit-content; }
-        .sidebar h3 { margin-top: 0; border-bottom: 2px solid #002b5c; padding-bottom: 10px; }
-        .filter-group { margin-bottom: 20px; }
-        .filter-group label { display: block; font-weight: bold; margin-bottom: 8px; color: #444; }
-        .filter-group select { width: 100%; padding: 10px; border-radius: 5px; border: 1px solid #ccc; font-size: 14px; outline: none; }
-
-        .main-content { flex: 1; }
-        .ai-banner { background: #e3f2fd; border: 1px solid #90caf9; padding: 20px; border-radius: 10px; margin-bottom: 20px; box-shadow: 0 2px 8px rgba(0,0,0,0.05); }
-        .ai-banner h4 { margin: 0 0 10px 0; color: #1565c0; font-size: 18px; }
-
-        .result-card { background: white; padding: 20px; border-radius: 10px; margin-bottom: 15px; display: flex; justify-content: space-between; align-items: center; box-shadow: 0 2px 8px rgba(0,0,0,0.1); transition: 0.2s; }
-        .result-card:hover { transform: translateY(-3px); box-shadow: 0 5px 15px rgba(0,0,0,0.15); }
-        .result-info h3 { margin: 0 0 5px 0; color: #333; display: flex; align-items: center; gap: 10px; }
-        .result-info p { margin: 0; color: #666; }
-        .sold-out-badge { background: #ffebee; color: #c62828; padding: 3px 8px; border-radius: 4px; font-size: 12px; font-weight: bold; }
-
-        .price-section { text-align: right; }
-        .price-section h2 { margin: 0 0 10px 0; color: #d32f2f; }
-        .book-btn { background: #2196f3; color: white; border: none; padding: 10px 25px; border-radius: 20px; font-weight: bold; cursor: pointer; font-size: 14px; }
-        .book-btn:disabled { background: #ccc; cursor: not-allowed; }
-    </style>
 </head>
 <body>
 
-    <div class="navbar">
-        <h2 style="margin:0;"><i class="fa-solid fa-plane-departure"></i> TravelPlatform</h2>
+    <div class="navbar navbar-solid">
+        <h2 class="brand-title"><i class="fa-solid fa-plane-departure"></i> TravelPlatform</h2>
         <a href="dashboard.jsp" class="back-btn"><i class="fa-solid fa-arrow-left"></i> BACK TO HOME</a>
     </div>
 
@@ -63,7 +37,7 @@
         <div class="sidebar">
             <h3>Refine Search</h3>
             <div class="filter-group">
-                <label>Sort by Price</label>
+                <label for="priceFilter">Sort by Price</label>
                 <select id="priceFilter" onchange="applyFilters()">
                     <option value="none">Recommended</option>
                     <option value="low">Price: Low to High</option>
@@ -71,7 +45,7 @@
                 </select>
             </div>
             <div class="filter-group">
-                <label>Availability</label>
+                <label for="availFilter">Availability</label>
                 <select id="availFilter" onchange="applyFilters()">
                     <option value="all">Show All</option>
                     <option value="available">Available Only</option>
@@ -81,13 +55,14 @@
 
         <!-- Main Content Area -->
         <div class="main-content">
-            <h2 style="margin-top:0;">Available <%= HtmlEscapeUtil.escapeHtml(serviceType) %>s for <%= HtmlEscapeUtil.escapeHtml(destination) %></h2>
+            <h2 class="results-heading">Available <%= HtmlEscapeUtil.escapeHtml(serviceType) %>s for <%= HtmlEscapeUtil.escapeHtml(destination) %></h2>
 
             <div class="ai-banner">
                 <h4><i class="fa-solid fa-wand-magic-sparkles"></i> Live <%= HtmlEscapeUtil.escapeHtml(durationStr) %>-Day AI Itinerary &amp; Route Map</h4>
-                <div id="ai-body" style="line-height:1.6;">Generating custom itinerary... <i class="fa-solid fa-spinner fa-spin"></i></div>
+                <div id="ai-body" class="ai-body">Generating custom itinerary... <i class="fa-solid fa-spinner fa-spin"></i></div>
             </div>
 
+            <div id="paymentStatus" class="alert-error"></div>
             <div id="resultsList"></div>
         </div>
     </div>
@@ -97,7 +72,6 @@
         const targetDest = "<%= HtmlEscapeUtil.escapeJs(destination) %>";
         const tripDays = parseInt("<%= HtmlEscapeUtil.escapeJs(durationStr) %>", 10) || 5;
 
-        // 1. DUMMY DATABASE
         const database = {
             Flight: [
                 { name: "Vistara Airlines", desc: "08:30 AM - Non-Stop", price: 5400, available: true },
@@ -173,9 +147,8 @@
             ]
         };
 
-        // 2. FILTER & RENDER
         function applyFilters() {
-            let activeList = database[currentService] || database["Flight"];
+            const activeList = database[currentService] || database["Flight"];
             const priceMode = document.getElementById("priceFilter").value;
             const availMode = document.getElementById("availFilter").value;
 
@@ -196,16 +169,16 @@
             }
 
             filtered.forEach(item => {
-                let badge = !item.available ? `<span class="sold-out-badge">SOLD OUT</span>` : "";
-                let btnAttr = !item.available
+                const badge = !item.available ? `<span class="sold-out-badge">SOLD OUT</span>` : "";
+                const btnAttr = !item.available
                     ? "disabled"
                     : `data-item-name="${escapeHtml(item.name)}" data-item-price="${Number(item.price)}"`;
-                let btnText = !item.available ? "UNAVAILABLE" : "BOOK NOW";
+                const btnText = !item.available ? "UNAVAILABLE" : "BOOK NOW";
 
                 container.innerHTML += `
                     <div class="result-card">
                         <div class="result-info">
-                            <h3><i class="fa-solid fa-star" style="color:#ffc107; font-size:16px;"></i> ${escapeHtml(item.name)} ${badge}</h3>
+                            <h3><i class="fa-solid fa-star result-star"></i> ${escapeHtml(item.name)} ${badge}</h3>
                             <p>${escapeHtml(item.desc)}</p>
                         </div>
                         <div class="price-section">
@@ -217,18 +190,44 @@
             });
         }
 
+        function setPaymentBanner(message, isError) {
+            const banner = document.getElementById("paymentStatus");
+            if (!message) {
+                banner.className = "alert-error";
+                banner.textContent = "";
+                return;
+            }
+            banner.className = isError ? "alert-error is-visible" : "alert-success";
+            banner.textContent = message;
+        }
+
+        function setButtonLoading(btn, loading) {
+            if (!btn) return;
+            if (loading) {
+                btn.disabled = true;
+                btn.classList.add("is-loading");
+                btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Processing...';
+            } else {
+                btn.disabled = false;
+                btn.classList.remove("is-loading");
+                btn.textContent = "BOOK NOW";
+            }
+        }
+
         document.getElementById("resultsList").addEventListener("click", function (event) {
             const btn = event.target.closest(".book-btn");
             if (!btn || btn.disabled) return;
             const itemName = btn.getAttribute("data-item-name");
             const price = parseInt(btn.getAttribute("data-item-price"), 10);
             if (itemName && price > 0) {
-                payWithRazorpay(itemName, price);
+                payWithRazorpay(itemName, price, btn);
             }
         });
 
-        // 3. SERVER-SIDE ORDER + HMAC-SHA256 VERIFIED RAZORPAY INTEGRATION
-        async function payWithRazorpay(itemName, price) {
+        async function payWithRazorpay(itemName, price, triggerBtn) {
+            setPaymentBanner("", false);
+            setButtonLoading(triggerBtn, true);
+
             try {
                 const orderRes = await fetch("PaymentServlet", {
                     method: "POST",
@@ -247,11 +246,12 @@
 
                 const orderData = await orderRes.json();
                 if (!orderRes.ok || !orderData.success) {
-                    alert("Could not start payment: " + (orderData.error || "Unknown error"));
+                    setButtonLoading(triggerBtn, false);
+                    setPaymentBanner("Could not start payment: " + (orderData.error || "Unknown error"), true);
                     return;
                 }
 
-                var options = {
+                const options = {
                     "key": orderData.keyId,
                     "amount": orderData.amount,
                     "currency": orderData.currency,
@@ -260,27 +260,39 @@
                     "description": "Booking: " + itemName,
                     "image": "https://cdn-icons-png.flaticon.com/512/3125/3125713.png",
                     "handler": async function (response) {
-                        const verifyRes = await fetch("PaymentServlet", {
-                            method: "POST",
-                            headers: { "Content-Type": "application/json" },
-                            body: JSON.stringify({
-                                action: "verify",
-                                itemName: itemName,
-                                amount: price,
-                                razorpay_order_id: response.razorpay_order_id,
-                                razorpay_payment_id: response.razorpay_payment_id,
-                                razorpay_signature: response.razorpay_signature
-                            })
-                        });
+                        setPaymentBanner("Verifying payment signature with server...", false);
+                        try {
+                            const verifyRes = await fetch("PaymentServlet", {
+                                method: "POST",
+                                headers: { "Content-Type": "application/json" },
+                                body: JSON.stringify({
+                                    action: "verify",
+                                    itemName: itemName,
+                                    amount: price,
+                                    razorpay_order_id: response.razorpay_order_id,
+                                    razorpay_payment_id: response.razorpay_payment_id,
+                                    razorpay_signature: response.razorpay_signature
+                                })
+                            });
 
-                        const verifyData = await verifyRes.json();
-                        if (!verifyRes.ok || !verifyData.success) {
-                            alert("Payment Verification Failed: " + (verifyData.error || "Invalid signature"));
-                            return;
+                            const verifyData = await verifyRes.json();
+                            if (!verifyRes.ok || !verifyData.success) {
+                                setButtonLoading(triggerBtn, false);
+                                setPaymentBanner("Payment Verification Failed: " + (verifyData.error || "Invalid signature"), true);
+                                return;
+                            }
+
+                            alert("Payment Verified & Booking Confirmed!\nTransaction ID: " + response.razorpay_payment_id);
+                            window.location.href = "dashboard.jsp";
+                        } catch (err) {
+                            setButtonLoading(triggerBtn, false);
+                            setPaymentBanner("Payment verification error: " + err.message, true);
                         }
-
-                        alert("Payment Verified & Booking Confirmed!\nTransaction ID: " + response.razorpay_payment_id);
-                        window.location.href = "dashboard.jsp";
+                    },
+                    "modal": {
+                        "ondismiss": function () {
+                            setButtonLoading(triggerBtn, false);
+                        }
                     },
                     "prefill": {
                         "email": orderData.userEmail || ""
@@ -289,13 +301,15 @@
                         "color": "#002b5c"
                     }
                 };
-                var rzp1 = new Razorpay(options);
+                const rzp1 = new Razorpay(options);
                 rzp1.on('payment.failed', function (response) {
-                    alert("Payment Failed. Reason: " + response.error.description);
+                    setButtonLoading(triggerBtn, false);
+                    setPaymentBanner("Payment Failed: " + response.error.description, true);
                 });
                 rzp1.open();
             } catch (e) {
-                alert("Payment initialization failed: " + e.message);
+                setButtonLoading(triggerBtn, false);
+                setPaymentBanner("Payment initialization failed: " + e.message, true);
             }
         }
 
@@ -314,7 +328,6 @@
                 .replace(/\n/g, '<br>');
         }
 
-        // 4. SERVER-SIDE GEMINI ITINERARY WITH OFFLINE FALLBACK
         async function loadItinerary() {
             const aiBody = document.getElementById("ai-body");
             try {
@@ -338,20 +351,19 @@
                 if (data.fallback) {
                     const notice = escapeHtml(data.notice || "High Demand: Instantly switched to Offline Guide");
                     aiBody.innerHTML = `
-                        <div style="color:#d32f2f; font-weight:bold; margin-bottom:10px;">
+                        <div class="ai-fallback-notice">
                             <i class="fa-solid fa-triangle-exclamation"></i> ${notice}
                         </div>
-                        <p style="margin-top:0;">${formatted}</p>
+                        <p>${formatted}</p>
                     `;
                 } else {
                     aiBody.innerHTML = formatted;
                 }
             } catch (e) {
-                aiBody.innerHTML = `<div style="color:#d32f2f; font-weight:bold;">Unable to load itinerary right now. Please try again.</div>`;
+                aiBody.innerHTML = `<div class="ai-fallback-notice">Unable to load itinerary right now. Please try again.</div>`;
             }
         }
 
-        // Initialize page
         applyFilters();
         loadItinerary();
     </script>
