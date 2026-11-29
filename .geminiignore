@@ -1,0 +1,4 @@
+config.properties
+.env
+target/
+.idea/
