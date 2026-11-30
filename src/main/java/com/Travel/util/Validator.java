@@ -86,6 +86,39 @@ public final class Validator {
     }
 
     /**
+     * Evaluates a password candidate on a 0–4 strength scale ({@code Weak}, {@code Fair},
+     * {@code Good}, {@code Strong}) based on length, mixed case, digits, and special characters.
+     *
+     * @param password password candidate (may be {@code null})
+     * @return strength label ({@code Weak}, {@code Fair}, {@code Good}, or {@code Strong})
+     */
+    public static String evaluatePasswordStrength(String password) {
+        if (password == null || password.isEmpty()) {
+            return "Weak";
+        }
+        int score = 0;
+        if (password.length() >= MIN_PASSWORD_LENGTH) {
+            score++;
+        }
+        if (password.chars().anyMatch(Character::isUpperCase)
+                && password.chars().anyMatch(Character::isLowerCase)) {
+            score++;
+        }
+        if (password.chars().anyMatch(Character::isDigit)) {
+            score++;
+        }
+        if (password.length() >= 10 && password.chars().anyMatch(ch -> !Character.isLetterOrDigit(ch))) {
+            score++;
+        }
+        return switch (score) {
+            case 4 -> "Strong";
+            case 3 -> "Good";
+            case 2 -> "Fair";
+            default -> "Weak";
+        };
+    }
+
+    /**
      * Validates that a password is present and meets password strength rules.
      *
      * @param password raw password input

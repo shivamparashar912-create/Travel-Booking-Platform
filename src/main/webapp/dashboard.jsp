@@ -1,4 +1,4 @@
-<%@ page contentType="text/html;charset=UTF-8" language="java" %>
+<%@ page contentType="text/html;charset=UTF-8" language="java" isELIgnored="true" %>
 <%@ page import="com.Travel.util.HtmlEscapeUtil" %>
 <%
     String loggedUser = (String) session.getAttribute("loggedUser");
@@ -17,6 +17,13 @@
     <title>Dashboard - TravelPlatform</title>
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
     <link rel="stylesheet" href="css/style.css">
+    <script>
+        (function () {
+            if (localStorage.getItem('travelPlatformTheme') === 'dark') {
+                document.documentElement.setAttribute('data-theme', 'dark');
+            }
+        })();
+    </script>
 </head>
 <body>
 
@@ -26,6 +33,9 @@
             <span class="nav-user"><i class="fa-solid fa-user"></i> <%= HtmlEscapeUtil.escapeHtml(loggedUser) %></span>
             <a onclick="openHistoryModal()"><i class="fa-solid fa-clock-rotate-left"></i> My Trips &amp; Transactions</a>
             <a href="mailto:shivamparashar912@gmail.com"><i class="fa-solid fa-headset"></i> Support</a>
+            <button type="button" id="themeToggleBtn" class="theme-toggle-btn" onclick="toggleTheme()" aria-label="Toggle dark mode">
+                <i class="fa-solid fa-moon"></i> <span>Dark</span>
+            </button>
             <a href="LogoutServlet" class="logout-link">Log Out</a>
         </div>
     </div>
@@ -85,6 +95,7 @@
                 <div class="loading-state"><i class="fa-solid fa-spinner fa-spin"></i> Loading your trips and transactions...</div>
             </div>
             <div class="modal-actions">
+                <a href="HistoryServlet?export=csv" class="modal-download-btn"><i class="fa-solid fa-download"></i> Download CSV</a>
                 <button class="modal-close-btn" onclick="document.getElementById('historyModal').style.display='none'">Close</button>
             </div>
         </div>
@@ -106,6 +117,43 @@
     </div>
 
     <script>
+        function updateThemeButton() {
+            const btn = document.getElementById('themeToggleBtn');
+            if (!btn) return;
+            const isDark = document.documentElement.getAttribute('data-theme') === 'dark';
+            btn.innerHTML = isDark
+                ? '<i class="fa-solid fa-sun"></i> <span>Light</span>'
+                : '<i class="fa-solid fa-moon"></i> <span>Dark</span>';
+        }
+
+        function toggleTheme() {
+            const isDark = document.documentElement.getAttribute('data-theme') === 'dark';
+            const nextTheme = isDark ? 'light' : 'dark';
+            if (nextTheme === 'dark') {
+                document.documentElement.setAttribute('data-theme', 'dark');
+            } else {
+                document.documentElement.removeAttribute('data-theme');
+            }
+            localStorage.setItem('travelPlatformTheme', nextTheme);
+            updateThemeButton();
+        }
+        updateThemeButton();
+
+        function escapeHtml(str) {
+            return String(str)
+                .replace(/&/g, "&amp;")
+                .replace(/</g, "&lt;")
+                .replace(/>/g, "&gt;")
+                .replace(/"/g, "&quot;")
+                .replace(/'/g, "&#39;");
+        }
+
+        function formatAiText(text) {
+            return escapeHtml(text)
+                .replace(/\*\*(.*?)\*\*/g, '<b>$1</b>')
+                .replace(/\n/g, '<br>');
+        }
+
         const destinations = [
             { name: "Goa", img: "https://images.unsplash.com/photo-1512343879784-a960bf40e7f2?w=400&q=80" },
             { name: "Maldives", img: "https://images.unsplash.com/photo-1514282401047-d79a71a590e8?w=400&q=80" },
@@ -120,29 +168,28 @@
         ];
 
         const grid = document.getElementById("destGrid");
-        destinations.forEach((dest, index) => {
+        let cardsHtml = "";
+        destinations.forEach(function (dest, index) {
             const safeName = escapeHtml(dest.name);
             const encodedName = encodeURIComponent(dest.name);
-            grid.innerHTML += `
-                <div class="card">
-                    <img src="${dest.img}" alt="${safeName}">
-                    <div class="card-details">
-                        <div class="card-title">${safeName}</div>
-                        <select id="srv-${index}" class="card-select">
-                            <option value="Flight">✈️ Flights</option>
-                            <option value="Hotel">🏨 Hotels</option>
-                            <option value="Homestay">🏡 Homestays</option>
-                            <option value="Train">🚆 Trains</option>
-                            <option value="Bus">🚌 Buses</option>
-                            <option value="Cab">🚕 Cabs</option>
-                        </select>
-                        <button class="card-btn" onclick="exploreDestination('${encodedName}', 'srv-${index}', this)">
-                            Explore
-                        </button>
-                    </div>
-                </div>
-            `;
+            cardsHtml +=
+                '<div class="card">' +
+                    '<img src="' + dest.img + '" alt="' + safeName + '">' +
+                    '<div class="card-details">' +
+                        '<div class="card-title">' + safeName + '</div>' +
+                        '<select id="srv-' + index + '" class="card-select">' +
+                            '<option value="Flight">✈️ Flights</option>' +
+                            '<option value="Hotel">🏨 Hotels</option>' +
+                            '<option value="Homestay">🏡 Homestays</option>' +
+                            '<option value="Train">🚆 Trains</option>' +
+                            '<option value="Bus">🚌 Buses</option>' +
+                            '<option value="Cab">🚕 Cabs</option>' +
+                        '</select>' +
+                        '<button class="card-btn" onclick="exploreDestination(\'' + encodedName + '\', \'srv-' + index + '\', this)">Explore</button>' +
+                    '</div>' +
+                '</div>';
         });
+        grid.innerHTML = cardsHtml;
 
         function exploreDestination(encodedDest, selectId, btn) {
             btn.disabled = true;
@@ -193,7 +240,7 @@
             container.innerHTML = '<div class="loading-state"><i class="fa-solid fa-spinner fa-spin"></i> Loading your trips and transactions...</div>';
 
             try {
-                const response = await fetch("HistoryServlet");
+                const response = await fetch("HistoryServlet", { credentials: "same-origin" });
                 if (response.status === 401) {
                     window.location.href = "login.jsp";
                     return;
@@ -211,36 +258,36 @@
                 }
 
                 let html = "";
-                txs.forEach(tx => {
-                    html += `
-                        <div class="history-item">
-                            <b>${escapeHtml(tx.itemName || "Travel Booking")}</b><br>
-                            <span class="history-meta">
-                                Transaction ID: ${escapeHtml(tx.paymentId)} |
-                                Amount: ₹${escapeHtml(tx.amount)} |
-                                Status: <b class="status-success">${escapeHtml(tx.status)}</b>
-                            </span>
-                        </div>
-                    `;
+                txs.forEach(function (tx) {
+                    html +=
+                        '<div class="history-item">' +
+                            '<b>' + escapeHtml(tx.itemName || "Travel Booking") + '</b><br>' +
+                            '<span class="history-meta">' +
+                                'Transaction ID: ' + escapeHtml(tx.paymentId) + ' | ' +
+                                'Amount: ₹' + escapeHtml(tx.amount) + ' | ' +
+                                'Status: <b class="status-success">' + escapeHtml(tx.status) + '</b>' +
+                            '</span>' +
+                        '</div>';
                 });
-                bookings.forEach(b => {
-                    html += `
-                        <div class="history-item">
-                            <b>${escapeHtml(b.destination || "Trip")}</b><br>
-                            <span class="history-meta">
-                                Booking #${escapeHtml(b.id)} | Status: <b>${escapeHtml(b.status)}</b>
-                            </span>
-                        </div>
-                    `;
+                bookings.forEach(function (b) {
+                    html +=
+                        '<div class="history-item">' +
+                            '<b>' + escapeHtml(b.destination || "Trip") + '</b><br>' +
+                            '<span class="history-meta">' +
+                                'Booking #' + escapeHtml(b.id) + ' | Status: <b>' + escapeHtml(b.status) + '</b>' +
+                            '</span>' +
+                        '</div>';
                 });
                 container.innerHTML = html;
             } catch (e) {
-                container.innerHTML = `<div class="alert-error is-visible">${escapeHtml(e.message)}</div>`;
+                container.innerHTML = '<div class="alert-error is-visible">' + escapeHtml(e.message) + '</div>';
             }
         }
 
         function switchTab(service, label1, label2, tabEl) {
-            document.querySelectorAll('.widget-nav-item').forEach(t => t.classList.remove('active'));
+            document.querySelectorAll('.widget-nav-item').forEach(function (t) {
+                t.classList.remove('active');
+            });
             if (tabEl) {
                 tabEl.classList.add('active');
             }
@@ -266,8 +313,8 @@
                     options = ['Sleeper', 'Non-Sleeper'];
                 }
 
-                options.forEach(opt => {
-                    let el = document.createElement("option");
+                options.forEach(function (opt) {
+                    const el = document.createElement("option");
                     el.value = opt;
                     el.innerText = opt;
                     classSelect.appendChild(el);
@@ -287,21 +334,6 @@
             }
         });
 
-        function escapeHtml(str) {
-            return String(str)
-                .replace(/&/g, "&amp;")
-                .replace(/</g, "&lt;")
-                .replace(/>/g, "&gt;")
-                .replace(/"/g, "&quot;")
-                .replace(/'/g, "&#39;");
-        }
-
-        function formatAiText(text) {
-            return escapeHtml(text)
-                .replace(/\*\*(.*?)\*\*/g, '<b>$1</b>')
-                .replace(/\n/g, '<br>');
-        }
-
         async function askGemini() {
             const inputEl = document.getElementById("chatInput");
             const sendBtn = document.getElementById("chatSendBtn");
@@ -309,18 +341,28 @@
             if (!input) return;
 
             const chatBody = document.getElementById("chatBody");
-            chatBody.innerHTML += `<div class="user-msg">${escapeHtml(input)}</div><div class="bot-msg" id="loadingMsg"><i class="fa-solid fa-spinner fa-spin"></i> Thinking...</div>`;
+            const loadingId = "loadingMsg-" + Date.now();
+            chatBody.innerHTML +=
+                '<div class="user-msg">' + escapeHtml(input) + '</div>' +
+                '<div class="bot-msg" id="' + loadingId + '"><i class="fa-solid fa-spinner fa-spin"></i> Thinking...</div>';
             inputEl.value = "";
             inputEl.disabled = true;
             sendBtn.disabled = true;
             sendBtn.textContent = "...";
             chatBody.scrollTop = chatBody.scrollHeight;
 
+            const controller = new AbortController();
+            const timeoutId = setTimeout(function () {
+                controller.abort();
+            }, 10000);
+
             try {
                 const response = await fetch("ItineraryServlet", {
                     method: "POST",
+                    credentials: "same-origin",
                     headers: { "Content-Type": "application/json" },
-                    body: JSON.stringify({ mode: "chat", message: input })
+                    body: JSON.stringify({ mode: "chat", message: input }),
+                    signal: controller.signal
                 });
 
                 const data = await response.json();
@@ -328,18 +370,22 @@
                     throw new Error(data.error || "Unable to reach AI Travel Assistant");
                 }
 
-                const loading = document.getElementById("loadingMsg");
+                const loading = document.getElementById(loadingId);
                 if (loading) loading.remove();
 
                 const aiResponse = formatAiText(data.content || "");
-                chatBody.innerHTML += `<div class="bot-msg">${aiResponse}</div>`;
+                chatBody.innerHTML += '<div class="bot-msg">' + aiResponse + '</div>';
                 chatBody.scrollTop = chatBody.scrollHeight;
             } catch (e) {
-                const loading = document.getElementById("loadingMsg");
+                const loading = document.getElementById(loadingId);
+                const errMsg = e && e.name === "AbortError"
+                    ? "Request timed out. Switching to offline suggestions: try Goa, Paris, Dubai, or Tokyo."
+                    : (e && e.message ? e.message : "Unable to reach assistant.");
                 if (loading) {
-                    loading.innerHTML = `<b style='color:#c62828;'>Assistant Error:</b> ${escapeHtml(e.message)}`;
+                    loading.innerHTML = '<b style="color:#c62828;">Assistant Notice:</b> ' + escapeHtml(errMsg);
                 }
             } finally {
+                clearTimeout(timeoutId);
                 inputEl.disabled = false;
                 sendBtn.disabled = false;
                 sendBtn.textContent = "SEND";

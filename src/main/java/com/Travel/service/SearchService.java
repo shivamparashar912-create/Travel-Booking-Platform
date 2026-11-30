@@ -3,6 +3,7 @@ package com.Travel.service;
 import com.Travel.model.Flight;
 
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.OptionalInt;
@@ -174,6 +175,60 @@ public class SearchService {
             return OptionalInt.empty();
         }
         return OptionalInt.of(entry.priceInr());
+    }
+
+    /**
+     * Filters and sorts travel listings by keyword text, price range, availability, and sort order.
+     *
+     * @param listings      source list of listings
+     * @param query         optional text query matched against airline/provider and description
+     * @param minPrice      optional inclusive minimum price in INR (nullable)
+     * @param maxPrice      optional inclusive maximum price in INR (nullable)
+     * @param availableOnly when {@code true}, excludes sold-out listings
+     * @param priceSort     sort mode ({@code "low"}, {@code "high"}, or {@code "none"})
+     * @return filtered and sorted list of listings
+     */
+    public List<Flight> filterListings(List<Flight> listings, String query, Integer minPrice,
+                                       Integer maxPrice, boolean availableOnly, String priceSort) {
+        if (listings == null || listings.isEmpty()) {
+            return List.of();
+        }
+        String normalizedQuery = (query == null) ? "" : query.trim().toLowerCase();
+        List<Flight> filtered = new ArrayList<>();
+        for (Flight item : listings) {
+            if (item == null) {
+                continue;
+            }
+            if (availableOnly && !item.isAvailable()) {
+                continue;
+            }
+            if (minPrice != null && item.getPrice() < minPrice) {
+                continue;
+            }
+            if (maxPrice != null && item.getPrice() > maxPrice) {
+                continue;
+            }
+            if (!normalizedQuery.isEmpty()) {
+                String haystack = (safeLower(item.getAirline()) + " "
+                        + safeLower(item.getFlightCode()) + " "
+                        + safeLower(item.getDuration())).trim();
+                if (!haystack.contains(normalizedQuery)) {
+                    continue;
+                }
+            }
+            filtered.add(item);
+        }
+
+        if ("low".equalsIgnoreCase(priceSort)) {
+            filtered.sort(Comparator.comparingInt(Flight::getPrice));
+        } else if ("high".equalsIgnoreCase(priceSort)) {
+            filtered.sort(Comparator.comparingInt(Flight::getPrice).reversed());
+        }
+        return filtered;
+    }
+
+    private String safeLower(String val) {
+        return val == null ? "" : val.toLowerCase();
     }
 
     /**

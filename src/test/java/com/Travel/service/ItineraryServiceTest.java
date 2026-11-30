@@ -17,10 +17,12 @@ import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 /**
@@ -64,6 +66,7 @@ class ItineraryServiceTest {
         assertTrue(httpErrorResult.fallback());
         assertEquals("gemini-2.5-flash-test", httpErrorResult.model());
         assertTrue(httpErrorResult.content().contains("Baga Beach"));
+        assertTrue(httpErrorResult.content().contains("**Day 5:**"));
 
         ItineraryResult networkErrorResult = service.generateItinerary("Tokyo", "Flight", 5);
         assertTrue(networkErrorResult.fallback());
@@ -71,5 +74,29 @@ class ItineraryServiceTest {
         assertTrue(networkErrorResult.content().contains("Shinjuku"));
 
         verify(httpClient, times(2)).send(any(HttpRequest.class), any(HttpResponse.BodyHandler.class));
+    }
+
+    /**
+     * Verifies that when no Gemini API key is configured, {@link ItineraryService}
+     * immediately returns the preplanned offline itinerary tailored to the requested number of days.
+     */
+    @Test
+    void shouldReturnDayCountSpecificOfflineItineraryWithoutGeminiKey() throws Exception {
+        AppConfig.loadFromStream(new ByteArrayInputStream("GEMINI_MODEL=gemini-2.5-flash\n".getBytes(StandardCharsets.UTF_8)));
+        ItineraryService service = new ItineraryService(httpClient);
+
+        ItineraryResult threeDayParis = service.generateItinerary("Paris", "Train", 3);
+        assertTrue(threeDayParis.fallback());
+        assertTrue(threeDayParis.content().contains("**Day 1:**"));
+        assertTrue(threeDayParis.content().contains("**Day 3:**"));
+        assertFalse(threeDayParis.content().contains("**Day 4:**"));
+        assertTrue(threeDayParis.content().contains("Seine River Cruise"));
+
+        ItineraryResult sevenDayDubai = service.generateItinerary("Dubai", "Flight", 7);
+        assertTrue(sevenDayDubai.fallback());
+        assertTrue(sevenDayDubai.content().contains("**Day 7:**"));
+        assertTrue(sevenDayDubai.content().contains("Burj Khalifa"));
+
+        verifyNoInteractions(httpClient);
     }
 }

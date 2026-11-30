@@ -1,4 +1,4 @@
-<%@ page contentType="text/html;charset=UTF-8" language="java" %>
+<%@ page contentType="text/html;charset=UTF-8" language="java" isELIgnored="true" %>
 <%@ page import="com.Travel.util.HtmlEscapeUtil" %>
 <%
     if (session.getAttribute("loggedUser") == null) {
@@ -6,13 +6,22 @@
         return;
     }
 
-    String serviceType = request.getParameter("serviceType");
+    String serviceType = (String) request.getAttribute("serviceType");
+    if (serviceType == null || serviceType.isBlank()) {
+        serviceType = request.getParameter("serviceType");
+    }
     if (serviceType == null || serviceType.isBlank()) serviceType = "Flight";
 
-    String destination = request.getParameter("destination");
+    String destination = (String) request.getAttribute("destination");
+    if (destination == null || destination.isBlank()) {
+        destination = request.getParameter("destination");
+    }
     if (destination == null || destination.isBlank()) destination = "Goa";
 
-    String durationStr = request.getParameter("duration");
+    String durationStr = (String) request.getAttribute("duration");
+    if (durationStr == null || durationStr.isBlank()) {
+        durationStr = request.getParameter("duration");
+    }
     if (durationStr == null || durationStr.isBlank()) durationStr = "5";
 %>
 <!DOCTYPE html>
@@ -23,19 +32,42 @@
     <title>Results - TravelPlatform</title>
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
     <link rel="stylesheet" href="css/style.css">
+    <script>
+        (function () {
+            if (localStorage.getItem('travelPlatformTheme') === 'dark') {
+                document.documentElement.setAttribute('data-theme', 'dark');
+            }
+        })();
+    </script>
     <script src="https://checkout.razorpay.com/v1/checkout.js"></script>
 </head>
 <body>
 
     <div class="navbar navbar-solid">
         <h2 class="brand-title"><i class="fa-solid fa-plane-departure"></i> TravelPlatform</h2>
-        <a href="dashboard.jsp" class="back-btn"><i class="fa-solid fa-arrow-left"></i> BACK TO HOME</a>
+        <div class="nav-links">
+            <button type="button" id="themeToggleBtn" class="theme-toggle-btn" onclick="toggleTheme()" aria-label="Toggle dark mode">
+                <i class="fa-solid fa-moon"></i> <span>Dark</span>
+            </button>
+            <a href="dashboard.jsp" class="back-btn"><i class="fa-solid fa-arrow-left"></i> BACK TO HOME</a>
+        </div>
     </div>
 
     <div class="layout-container">
         <!-- Sidebar Filters -->
         <div class="sidebar">
             <h3>Refine Search</h3>
+            <div class="filter-group">
+                <label for="textSearchInput">Search Listings</label>
+                <input type="text" id="textSearchInput" class="filter-input" placeholder="e.g. Vistara, Non-Stop, AC" oninput="applyFilters()">
+            </div>
+            <div class="filter-group">
+                <label>Price Range (₹)</label>
+                <div class="price-range-row">
+                    <input type="number" id="minPriceInput" class="filter-input" placeholder="Min" min="0" oninput="applyFilters()">
+                    <input type="number" id="maxPriceInput" class="filter-input" placeholder="Max" min="0" oninput="applyFilters()">
+                </div>
+            </div>
             <div class="filter-group">
                 <label for="priceFilter">Sort by Price</label>
                 <select id="priceFilter" onchange="applyFilters()">
@@ -51,6 +83,7 @@
                     <option value="available">Available Only</option>
                 </select>
             </div>
+            <button type="button" class="reset-filter-btn" onclick="resetFilters()">Reset Filters</button>
         </div>
 
         <!-- Main Content Area -->
@@ -68,9 +101,46 @@
     </div>
 
     <script>
+        function updateThemeButton() {
+            const btn = document.getElementById('themeToggleBtn');
+            if (!btn) return;
+            const isDark = document.documentElement.getAttribute('data-theme') === 'dark';
+            btn.innerHTML = isDark
+                ? '<i class="fa-solid fa-sun"></i> <span>Light</span>'
+                : '<i class="fa-solid fa-moon"></i> <span>Dark</span>';
+        }
+
+        function toggleTheme() {
+            const isDark = document.documentElement.getAttribute('data-theme') === 'dark';
+            const nextTheme = isDark ? 'light' : 'dark';
+            if (nextTheme === 'dark') {
+                document.documentElement.setAttribute('data-theme', 'dark');
+            } else {
+                document.documentElement.removeAttribute('data-theme');
+            }
+            localStorage.setItem('travelPlatformTheme', nextTheme);
+            updateThemeButton();
+        }
+        updateThemeButton();
+
         const currentService = "<%= HtmlEscapeUtil.escapeJs(serviceType) %>";
         const targetDest = "<%= HtmlEscapeUtil.escapeJs(destination) %>";
         const tripDays = parseInt("<%= HtmlEscapeUtil.escapeJs(durationStr) %>", 10) || 5;
+
+        function escapeHtml(str) {
+            return String(str)
+                .replace(/&/g, "&amp;")
+                .replace(/</g, "&lt;")
+                .replace(/>/g, "&gt;")
+                .replace(/"/g, "&quot;")
+                .replace(/'/g, "&#39;");
+        }
+
+        function formatItineraryHtml(text) {
+            return escapeHtml(text)
+                .replace(/\*\*(.*?)\*\*/g, '<b>$1</b>')
+                .replace(/\n/g, '<br>');
+        }
 
         const database = {
             Flight: [
@@ -147,47 +217,66 @@
             ]
         };
 
+        function resetFilters() {
+            document.getElementById("textSearchInput").value = "";
+            document.getElementById("minPriceInput").value = "";
+            document.getElementById("maxPriceInput").value = "";
+            document.getElementById("priceFilter").value = "none";
+            document.getElementById("availFilter").value = "all";
+            applyFilters();
+        }
+
         function applyFilters() {
             const activeList = database[currentService] || database["Flight"];
             const priceMode = document.getElementById("priceFilter").value;
             const availMode = document.getElementById("availFilter").value;
+            const textQuery = (document.getElementById("textSearchInput").value || "").trim().toLowerCase();
+            const minRaw = document.getElementById("minPriceInput").value;
+            const maxRaw = document.getElementById("maxPriceInput").value;
+            const minPrice = minRaw !== "" ? parseInt(minRaw, 10) : null;
+            const maxPrice = maxRaw !== "" ? parseInt(maxRaw, 10) : null;
 
-            let filtered = activeList.filter(item => {
+            const filtered = activeList.filter(function (item) {
                 if (availMode === 'available' && !item.available) return false;
+                if (minPrice !== null && !isNaN(minPrice) && item.price < minPrice) return false;
+                if (maxPrice !== null && !isNaN(maxPrice) && item.price > maxPrice) return false;
+                if (textQuery) {
+                    const haystack = (item.name + " " + item.desc).toLowerCase();
+                    if (haystack.indexOf(textQuery) === -1) return false;
+                }
                 return true;
             });
 
-            if (priceMode === 'low') filtered.sort((a, b) => a.price - b.price);
-            else if (priceMode === 'high') filtered.sort((a, b) => b.price - a.price);
+            if (priceMode === 'low') filtered.sort(function (a, b) { return a.price - b.price; });
+            else if (priceMode === 'high') filtered.sort(function (a, b) { return b.price - a.price; });
 
             const container = document.getElementById("resultsList");
-            container.innerHTML = "";
-
             if (filtered.length === 0) {
                 container.innerHTML = "<h3>No results match your filters.</h3>";
                 return;
             }
 
-            filtered.forEach(item => {
-                const badge = !item.available ? `<span class="sold-out-badge">SOLD OUT</span>` : "";
+            let cardsHtml = "";
+            filtered.forEach(function (item) {
+                const badge = !item.available ? '<span class="sold-out-badge">SOLD OUT</span>' : "";
                 const btnAttr = !item.available
-                    ? "disabled"
-                    : `data-item-name="${escapeHtml(item.name)}" data-item-price="${Number(item.price)}"`;
+                    ? 'disabled'
+                    : 'data-item-name="' + escapeHtml(item.name) + '" data-item-price="' + Number(item.price) + '"';
                 const btnText = !item.available ? "UNAVAILABLE" : "BOOK NOW";
 
-                container.innerHTML += `
-                    <div class="result-card">
-                        <div class="result-info">
-                            <h3><i class="fa-solid fa-star result-star"></i> ${escapeHtml(item.name)} ${badge}</h3>
-                            <p>${escapeHtml(item.desc)}</p>
-                        </div>
-                        <div class="price-section">
-                            <h2>₹${Number(item.price)}</h2>
-                            <button class="book-btn" ${btnAttr}>${btnText}</button>
-                        </div>
-                    </div>
-                `;
+                cardsHtml +=
+                    '<div class="result-card">' +
+                        '<div class="result-info">' +
+                            '<h3><i class="fa-solid fa-star result-star"></i> ' + escapeHtml(item.name) + ' ' + badge + '</h3>' +
+                            '<p>' + escapeHtml(item.desc) + '</p>' +
+                        '</div>' +
+                        '<div class="price-section">' +
+                            '<h2>₹' + Number(item.price) + '</h2>' +
+                            '<button class="book-btn" ' + btnAttr + '>' + btnText + '</button>' +
+                        '</div>' +
+                    '</div>';
             });
+            container.innerHTML = cardsHtml;
         }
 
         function setPaymentBanner(message, isError) {
@@ -231,6 +320,7 @@
             try {
                 const orderRes = await fetch("PaymentServlet", {
                     method: "POST",
+                    credentials: "same-origin",
                     headers: { "Content-Type": "application/json" },
                     body: JSON.stringify({
                         action: "createOrder",
@@ -264,6 +354,7 @@
                         try {
                             const verifyRes = await fetch("PaymentServlet", {
                                 method: "POST",
+                                credentials: "same-origin",
                                 headers: { "Content-Type": "application/json" },
                                 body: JSON.stringify({
                                     action: "verify",
@@ -313,54 +404,160 @@
             }
         }
 
-        function escapeHtml(str) {
-            return String(str)
-                .replace(/&/g, "&amp;")
-                .replace(/</g, "&lt;")
-                .replace(/>/g, "&gt;")
-                .replace(/"/g, "&quot;")
-                .replace(/'/g, "&#39;");
+        function buildClientFallbackItinerary(destination, serviceType, days) {
+            const safeDays = Math.max(1, Math.min(days || 5, 30));
+            const guides = {
+                "goa": [
+                    "Arrive via " + serviceType + ", relax at Baga Beach & enjoy local seafood.",
+                    "Rent a scooter, visit Fort Aguada and Chapora Fort.",
+                    "Trek to Dudhsagar Waterfalls and explore spice plantations.",
+                    "Visit the Basilica of Bom Jesus in Old Goa.",
+                    "Morning shopping at Anjuna Flea Market, departure."
+                ],
+                "maldives": [
+                    "Arrive via " + serviceType + " & speedboat transfer to your overwater villa.",
+                    "Morning snorkeling at Banana Reef.",
+                    "Relaxing spa day and sunset dolphin cruise.",
+                    "Submarine tour and beachside BBQ dinner.",
+                    "Morning leisure and departure to Male."
+                ],
+                "dubai": [
+                    "Arrive via " + serviceType + ", explore Dubai Mall & watch the Burj Khalifa fountains.",
+                    "Afternoon Desert Safari with dune bashing and BBQ.",
+                    "Visit the Palm Jumeirah and Atlantis waterpark.",
+                    "Old Dubai tour (Gold Souk and Abra ride on Dubai Creek).",
+                    "Shopping and departure."
+                ],
+                "bali": [
+                    "Arrive via " + serviceType + ", check into Ubud, visit the Monkey Forest.",
+                    "Early morning Mount Batur sunrise trek.",
+                    "Explore the Tegallalang Rice Terraces.",
+                    "Move to Seminyak, watch the sunset at Uluwatu Temple.",
+                    "Beach day and departure."
+                ],
+                "paris": [
+                    "Arrive via " + serviceType + " and evening Seine River Cruise.",
+                    "Visit the Eiffel Tower and Arc de Triomphe.",
+                    "Full day at the Louvre Museum and Notre-Dame.",
+                    "Day trip to the Palace of Versailles.",
+                    "Montmartre walk, Sacre-Coeur, and departure."
+                ],
+                "tokyo": [
+                    "Arrive via " + serviceType + ", explore Shinjuku neon lights.",
+                    "Shibuya Crossing and Meiji Shrine.",
+                    "Morning at Tsukiji Outer Market, afternoon in Akihabara.",
+                    "Visit Senso-ji Temple in Asakusa.",
+                    "Tokyo Skytree and departure."
+                ],
+                "swiss alps": [
+                    "Arrive via " + serviceType + " in Interlaken, walk by Lake Thun.",
+                    "Train ride to Jungfraujoch (Top of Europe).",
+                    "Cable car to Grindelwald First, cliff walk.",
+                    "Explore Lauterbrunnen waterfalls.",
+                    "Transfer to Zurich/Geneva for departure."
+                ],
+                "kerala": [
+                    "Arrive via " + serviceType + " in Kochi, see the Chinese Fishing Nets.",
+                    "Drive to Munnar, explore the tea gardens.",
+                    "Jeep safari in Thekkady Wildlife Sanctuary.",
+                    "Overnight stay on an Alleppey Houseboat.",
+                    "Morning canoe ride, departure."
+                ],
+                "singapore": [
+                    "Arrive via " + serviceType + ", visit Marina Bay Sands and Merlion Park.",
+                    "Full day at Gardens by the Bay & Cloud Forest.",
+                    "Sentosa Island & Universal Studios.",
+                    "Night Safari at Singapore Zoo.",
+                    "Shopping at Orchard Road, departure."
+                ],
+                "london": [
+                    "Arrive via " + serviceType + ", ride the London Eye.",
+                    "Buckingham Palace Guard Change, Westminster Abbey, Big Ben.",
+                    "Explore the British Museum and Oxford Street.",
+                    "Visit the Tower of London and Tower Bridge.",
+                    "Hyde Park stroll, departure."
+                ]
+            };
+
+            const template = guides[String(destination || "").trim().toLowerCase()];
+            const selected = [];
+            if (template) {
+                if (safeDays === 1) {
+                    selected.push(template[0]);
+                } else if (safeDays <= template.length) {
+                    for (let i = 0; i < safeDays - 1; i++) selected.push(template[i]);
+                    selected.push(template[template.length - 1]);
+                } else {
+                    for (let i = 0; i < template.length - 1; i++) selected.push(template[i]);
+                    for (let d = template.length; d < safeDays; d++) {
+                        selected.push("Explore local neighborhoods, hidden gems, and cuisine in " + destination + ".");
+                    }
+                    selected.push(template[template.length - 1]);
+                }
+            } else {
+                selected.push("Arrive in " + destination + " via " + serviceType + " and explore local landmarks.");
+                for (let d = 2; d < safeDays; d++) {
+                    selected.push("Full-day sightseeing tour of major attractions in " + destination + ".");
+                }
+                if (safeDays >= 2) {
+                    selected.push("Local cuisine, shopping, and departure.");
+                }
+            }
+
+            return selected.map(function (line, idx) {
+                return "**Day " + (idx + 1) + ":** " + line;
+            }).join("\n");
         }
 
-        function formatItineraryHtml(text) {
-            return escapeHtml(text)
-                .replace(/\*\*(.*?)\*\*/g, '<b>$1</b>')
-                .replace(/\n/g, '<br>');
+        function renderFallbackItinerary(aiBody, notice, contentText) {
+            const safeNotice = escapeHtml(notice || "High Demand: Instantly switched to Offline Guide");
+            aiBody.innerHTML =
+                '<div class="ai-fallback-notice">' +
+                    '<i class="fa-solid fa-triangle-exclamation"></i> ' + safeNotice +
+                '</div>' +
+                '<p>' + formatItineraryHtml(contentText) + '</p>';
         }
 
         async function loadItinerary() {
             const aiBody = document.getElementById("ai-body");
+            const controller = new AbortController();
+            const timeoutId = setTimeout(function () {
+                controller.abort();
+            }, 10000);
+
             try {
                 const response = await fetch("ItineraryServlet", {
                     method: "POST",
+                    credentials: "same-origin",
                     headers: { "Content-Type": "application/json" },
                     body: JSON.stringify({
                         mode: "itinerary",
                         destination: targetDest,
                         serviceType: currentService,
                         duration: tripDays
-                    })
+                    }),
+                    signal: controller.signal
                 });
 
                 const data = await response.json();
-                if (!response.ok || !data.success) {
-                    throw new Error(data.error || "Unable to load itinerary");
+                if (!response.ok || !data.success || !data.content) {
+                    throw new Error((data && data.error) ? data.error : "Unable to load live itinerary");
                 }
 
-                const formatted = formatItineraryHtml(data.content || "");
                 if (data.fallback) {
-                    const notice = escapeHtml(data.notice || "High Demand: Instantly switched to Offline Guide");
-                    aiBody.innerHTML = `
-                        <div class="ai-fallback-notice">
-                            <i class="fa-solid fa-triangle-exclamation"></i> ${notice}
-                        </div>
-                        <p>${formatted}</p>
-                    `;
+                    renderFallbackItinerary(aiBody, data.notice, data.content);
                 } else {
-                    aiBody.innerHTML = formatted;
+                    aiBody.innerHTML = formatItineraryHtml(data.content);
                 }
             } catch (e) {
-                aiBody.innerHTML = `<div class="ai-fallback-notice">Unable to load itinerary right now. Please try again.</div>`;
+                const fallbackText = buildClientFallbackItinerary(targetDest, currentService, tripDays);
+                renderFallbackItinerary(
+                    aiBody,
+                    "High Demand: Instantly switched to Offline Guide",
+                    fallbackText
+                );
+            } finally {
+                clearTimeout(timeoutId);
             }
         }
 

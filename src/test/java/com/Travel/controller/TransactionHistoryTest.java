@@ -95,4 +95,50 @@ class TransactionHistoryTest {
         assertTrue(json.contains("pay_alice_1"));
         assertFalse(json.contains("bob@example.com"));
     }
+
+    /**
+     * Verifies that {@code HistoryServlet?export=csv} enforces authentication and exports
+     * only the logged-in user's records with CSV header and formula-injection escaping.
+     */
+    @Test
+    void shouldExportCsvOnlyForLoggedInUser() throws Exception {
+        RazorpayService razorpayService = new RazorpayService(httpClient, transactionDAO, bookingDAO);
+        BookingService bookingService = new BookingService(bookingDAO);
+        HistoryServlet servlet = new HistoryServlet(razorpayService, bookingService);
+
+        when(request.getSession(false)).thenReturn(null);
+        StringWriter unauthOut = new StringWriter();
+        when(response.getWriter()).thenReturn(new PrintWriter(unauthOut));
+        servlet.doGet(request, response);
+        verify(response).setStatus(HttpServletResponse.SC_UNAUTHORIZED);
+        verifyNoInteractions(transactionDAO, bookingDAO);
+
+        Transaction tx = new Transaction(
+                5, "alice@example.com", "=Taj, Exotica", "pay_csv_1", "order_csv_1",
+                BigDecimal.valueOf(15400), "INR", "success");
+        Booking booking = new Booking("alice@example.com", "Goa", "2026-12-15", 2, "confirmed");
+        booking.setId(7);
+
+        when(request.getSession(false)).thenReturn(session);
+        when(session.getAttribute("loggedUser")).thenReturn("alice@example.com");
+        when(request.getParameter("export")).thenReturn("csv");
+        when(transactionDAO.findByUserEmail("alice@example.com")).thenReturn(List.of(tx));
+        when(bookingDAO.findByTravelerEmail("alice@example.com")).thenReturn(List.of(booking));
+
+        StringWriter csvOut = new StringWriter();
+        when(response.getWriter()).thenReturn(new PrintWriter(csvOut));
+
+        servlet.doGet(request, response);
+
+        verify(response).setContentType("text/csv");
+        verify(response).setHeader("Content-Disposition", "attachment; filename=\"travel-history.csv\"");
+        verify(transactionDAO).findByUserEmail("alice@example.com");
+        verify(bookingDAO).findByTravelerEmail("alice@example.com");
+
+        String csv = csvOut.toString();
+        assertTrue(csv.startsWith("RecordType,ID,ItemOrDestination,PaymentID,OrderID,Amount,Currency,Status,Date\n"));
+        assertTrue(csv.contains("\"'=Taj, Exotica\""));
+        assertTrue(csv.contains("pay_csv_1"));
+        assertTrue(csv.contains("Booking,7,Goa"));
+    }
 }

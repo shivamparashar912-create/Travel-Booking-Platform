@@ -41,4 +41,16 @@ class ValidatorTest {
         assertEquals("Goa", Validator.requireNonBlank(" Goa ", "Destination"));
         assertThrows(ValidationException.class, () -> Validator.requireNonBlank("   ", "Destination"));
     }
+
+    /**
+     * Verifies password strength tier scoring across Weak, Fair, Good, and Strong inputs.
+     */
+    @Test
+    void shouldEvaluatePasswordStrengthTiers() {
+        assertEquals("Weak", Validator.evaluatePasswordStrength(""));
+        assertEquals("Weak", Validator.evaluatePasswordStrength("abc"));
+        assertEquals("Fair", Validator.evaluatePasswordStrength("Abcdefgh"));
+        assertEquals("Good", Validator.evaluatePasswordStrength("Abcdefg1"));
+        assertEquals("Strong", Validator.evaluatePasswordStrength("Travel@2026"));
+    }
 }

@@ -6,6 +6,7 @@ import com.Travel.model.Booking;
 import com.Travel.model.Transaction;
 import com.Travel.service.BookingService;
 import com.Travel.service.RazorpayService;
+import com.Travel.util.CsvUtil;
 import com.Travel.util.JsonUtil;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.annotation.WebServlet;
@@ -24,7 +25,7 @@ import java.util.logging.Logger;
 
 /**
  * Controller servlet returning booking and payment transaction history
- * for the currently authenticated user.
+ * (as JSON or downloadable CSV) for the currently authenticated user only.
  */
 @WebServlet("/HistoryServlet")
 public class HistoryServlet extends HttpServlet {
@@ -53,8 +54,8 @@ public class HistoryServlet extends HttpServlet {
     }
 
     /**
-     * Returns JSON trip and transaction history for an authenticated session,
-     * or HTTP 401 when no user is logged in.
+     * Returns trip and transaction history as JSON, or as a CSV attachment when
+     * {@code export=csv} is requested, enforcing an authenticated session (HTTP 401 otherwise).
      *
      * @param request  the HTTP servlet request
      * @param response the HTTP servlet response
@@ -63,11 +64,10 @@ public class HistoryServlet extends HttpServlet {
      */
     @Override
     protected void doGet(HttpServletRequest request, HttpServletResponse response) throws ServletException, IOException {
-        response.setContentType("application/json");
-        response.setCharacterEncoding("UTF-8");
-
         HttpSession session = request.getSession(false);
         if (session == null || session.getAttribute("loggedUser") == null) {
+            response.setContentType("application/json");
+            response.setCharacterEncoding("UTF-8");
             Map<String, Object> error = new LinkedHashMap<>();
             error.put("success", false);
             error.put("error", "Authentication required.");
@@ -77,10 +77,24 @@ public class HistoryServlet extends HttpServlet {
         }
 
         String loggedUser = (String) session.getAttribute("loggedUser");
+        String exportFormat = request.getParameter("export");
 
         try {
             List<Transaction> transactions = razorpayService.getTransactionsForUser(loggedUser);
             List<Booking> bookings = bookingService.getBookingsForUser(loggedUser);
+
+            if ("csv".equalsIgnoreCase(exportFormat)) {
+                response.setContentType("text/csv");
+                response.setCharacterEncoding("UTF-8");
+                response.setHeader("Content-Disposition", "attachment; filename=\"travel-history.csv\"");
+                response.setHeader("X-Content-Type-Options", "nosniff");
+                response.setStatus(HttpServletResponse.SC_OK);
+                response.getWriter().write(buildHistoryCsv(transactions, bookings));
+                return;
+            }
+
+            response.setContentType("application/json");
+            response.setCharacterEncoding("UTF-8");
 
             List<Map<String, Object>> txList = new ArrayList<>();
             for (Transaction tx : transactions) {
@@ -113,6 +127,8 @@ public class HistoryServlet extends HttpServlet {
             response.setStatus(HttpServletResponse.SC_OK);
             response.getWriter().write(JsonUtil.toJsonObject(payload));
         } catch (ValidationException e) {
+            response.setContentType("application/json");
+            response.setCharacterEncoding("UTF-8");
             Map<String, Object> error = new LinkedHashMap<>();
             error.put("success", false);
             error.put("error", e.getMessage());
@@ -120,11 +136,53 @@ public class HistoryServlet extends HttpServlet {
             response.getWriter().write(JsonUtil.toJsonObject(error));
         } catch (DataAccessException e) {
             LOGGER.log(Level.SEVERE, "Database error loading history", e);
+            response.setContentType("application/json");
+            response.setCharacterEncoding("UTF-8");
             Map<String, Object> error = new LinkedHashMap<>();
             error.put("success", false);
             error.put("error", "Unable to load history.");
             response.setStatus(HttpServletResponse.SC_INTERNAL_SERVER_ERROR);
             response.getWriter().write(JsonUtil.toJsonObject(error));
         }
+    }
+
+    /**
+     * Formats user transactions and bookings into an RFC 4180 CSV string.
+     *
+     * @param transactions user transactions
+     * @param bookings     user bookings
+     * @return CSV content with header row
+     */
+    public String buildHistoryCsv(List<Transaction> transactions, List<Booking> bookings) {
+        StringBuilder csv = new StringBuilder("RecordType,ID,ItemOrDestination,PaymentID,OrderID,Amount,Currency,Status,Date\n");
+        if (transactions != null) {
+            for (Transaction tx : transactions) {
+                csv.append("Transaction").append(',')
+                        .append(tx.getId()).append(',')
+                        .append(CsvUtil.escapeCell(tx.getItemName())).append(',')
+                        .append(CsvUtil.escapeCell(tx.getPaymentId())).append(',')
+                        .append(CsvUtil.escapeCell(tx.getOrderId())).append(',')
+                        .append(CsvUtil.escapeCell(tx.getAmount() != null ? tx.getAmount().toPlainString() : "0")).append(',')
+                        .append(CsvUtil.escapeCell(tx.getCurrency() != null ? tx.getCurrency() : "INR")).append(',')
+                        .append(CsvUtil.escapeCell(tx.getStatus())).append(',')
+                        .append(CsvUtil.escapeCell(tx.getCreatedAt() != null ? tx.getCreatedAt().toString() : ""))
+                        .append('\n');
+            }
+        }
+        if (bookings != null) {
+            for (Booking booking : bookings) {
+                csv.append("Booking").append(',')
+                        .append(booking.getId()).append(',')
+                        .append(CsvUtil.escapeCell(booking.getDestination())).append(',')
+                        .append(',')
+                        .append(',')
+                        .append(',')
+                        .append(',')
+                        .append(CsvUtil.escapeCell(booking.getStatus())).append(',')
+                        .append(CsvUtil.escapeCell(booking.getBookingDate() != null ? booking.getBookingDate().toString() : ""))
+                        .append('\n');
+            }
+        }
+        return csv.toString();
     }
 }

@@ -6,12 +6,12 @@ Travel Booking Platform is a full-stack Java web application built with Jakarta 
 
 ## Features
 
-- **Authentication & Account Security:** Email/password login and signup with BCrypt password hashing (`jbcrypt`), automatic one-time migration of legacy plain-text passwords, server-side Google Sign-In ID token verification (`oauth2.googleapis.com/tokeninfo`), and session-protected routes.
-- **Multi-Mode Travel Search & Filtering:** Search across Flights, Hotels, Homestays, Trains, Buses, and Cabs with price sorting and availability filtering.
-- **Server-Side Gemini AI Itinerary & Chat Assistant:** `ItineraryServlet` proxies requests to the Google Gemini API on the server using `java.net.http.HttpClient` and automatically falls back to built-in offline destination guides if the API key is unconfigured or the request fails.
-- **Verified Razorpay Checkout:** Server-side order creation via the Razorpay Orders API and HMAC-SHA256 signature verification (`PaymentServlet` / `RazorpayService`) before persisting confirmed transactions in MySQL.
-- **Trip & Transaction History:** Authenticated users can inspect their saved bookings and verified payment records via `HistoryServlet`.
-- **Responsive UI:** Shared stylesheet (`css/style.css`) with Flexbox/Grid layouts, mobile/tablet/desktop media queries, inline validation messages, and loading indicators.
+- **Authentication & Account Security:** Email/password login and signup with BCrypt password hashing (`jbcrypt`), automatic one-time migration of legacy plain-text passwords, server-side Google Sign-In ID token verification (`oauth2.googleapis.com/tokeninfo`), client and server validation messages, live password strength indicator, and session-protected servlets.
+- **Multi-Mode Travel Search & Filters:** Search across Flights, Hotels, Homestays, Trains, Buses, and Cabs with live keyword search, min/max price range filtering, price sorting, and availability filtering.
+- **Server-Side Gemini AI Itinerary & Chat Assistant:** `ItineraryServlet` proxies requests to the Google Gemini API on the server using `java.net.http.HttpClient` and automatically falls back to built-in day-count-aware offline destination guides (with a 10-second client timeout) if the API key is missing, invalid, or slow.
+- **Verified Razorpay Checkout:** Server-side order creation using authoritative server pricing (`PaymentServlet` / `RazorpayService`), HMAC-SHA256 signature verification, and Razorpay payment amount validation before persisting confirmed transactions in MySQL.
+- **Trip History & CSV Export:** Authenticated users can inspect their saved bookings and verified payment records via `HistoryServlet` and export them with **Download CSV** (`HistoryServlet?export=csv`).
+- **Responsive UI & Dark Mode:** Shared stylesheet (`css/style.css`) with CSS variables, a header dark mode toggle persisted in `localStorage`, Flexbox/Grid mobile-to-desktop layouts, inline validation, and loading indicators.
 
 ## Tech Stack
 
@@ -52,16 +52,18 @@ Travel-Booking-Platform/
 ├── database/
 │   ├── ER_diagram.md                 # Mermaid Entity-Relationship diagram
 │   └── schema.sql                    # MySQL schema, constraints, indexes, seed data
+├── docs/
+│   └── TEST_CASES.md                 # Manual QA checklist across all features
 ├── src/
 │   ├── main/
 │   │   ├── java/com/Travel/
-│   │   │   ├── config/               # AppConfig, DBConnection, DBUtil (deprecated)
+│   │   │   ├── config/               # AppConfig, DBConnection
 │   │   │   ├── controller/           # Jakarta Servlets
 │   │   │   ├── dao/                  # DAO interfaces & JDBC implementations (dao/impl)
 │   │   │   ├── exception/            # Custom domain & data access exceptions
 │   │   │   ├── model/                # User, Booking, Transaction, Flight
 │   │   │   ├── service/              # Business logic & external API integrations
-│   │   │   └── util/                 # Validator, PasswordUtil, JsonUtil, HtmlEscapeUtil, GoogleTokenVerifier
+│   │   │   └── util/                 # Validator, PasswordUtil, CsvUtil, JsonUtil, HtmlEscapeUtil, GoogleTokenVerifier
 │   │   ├── resources/
 │   │   │   └── config.example.properties
 │   │   └── webapp/
@@ -157,7 +159,7 @@ Run the JUnit 5 and Mockito unit test suite:
 mvn test
 ```
 
-The test suite includes 10 unit tests covering input validation (`ValidatorTest`), BCrypt password hashing and legacy password upgrade (`UserServiceTest`), sold-out flight/booking availability checks (`BookingAvailabilityTest`), Razorpay HMAC-SHA256 signature verification (`RazorpayServiceTest`), user-scoped transaction history access (`TransactionHistoryTest`), and mocked Gemini HTTP failure fallback (`ItineraryServiceTest`).
+The test suite includes 18 JUnit 5 & Mockito unit tests covering input validation & password strength scoring (`ValidatorTest`), BCrypt password hashing and legacy password upgrade (`UserServiceTest`), sold-out flight/booking availability and keyword/price-range filtering (`BookingAvailabilityTest`), Razorpay server pricing & HMAC-SHA256 verification (`RazorpayServiceTest`), user-scoped transaction history & CSV export (`TransactionHistoryTest`), servlet session/validation checks (`ServletSecurityTest`), and mocked Gemini HTTP failure & no-key offline fallback (`ItineraryServiceTest`). Manual test steps are documented in [`docs/TEST_CASES.md`](docs/TEST_CASES.md).
 
 ## Screenshots
 
@@ -182,4 +184,3 @@ The test suite includes 10 unit tests covering input validation (`ValidatorTest`
 - **Client-Side Catalog Display on Results Page:** `results.jsp` still renders its interactive filterable list from an in-page JavaScript dataset rather than rendering the `listings` table rows directly from MySQL.
 - **Simulated Signup OTP:** The mobile OTP verification step on `login.jsp` is a local demo simulation rather than an integrated SMS gateway.
 - **External API Dependencies:** Live AI itineraries/chat require a valid `GEMINI_API_KEY` (otherwise deterministic offline guides are used), and live test checkouts require valid `RAZORPAY_KEY_ID` and `RAZORPAY_KEY_SECRET` credentials.
-- **Deprecated Compatibility Class:** `DBUtil.java` remains as a `@Deprecated` wrapper delegating to `DBConnection` for backward compatibility until removed.

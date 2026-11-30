@@ -11,6 +11,8 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 import java.util.logging.Level;
 import java.util.logging.Logger;
@@ -24,6 +26,8 @@ public class ItineraryService {
     private static final Logger LOGGER = Logger.getLogger(ItineraryService.class.getName());
     private static final String GEMINI_BASE_URL = "https://generativelanguage.googleapis.com/v1beta/models/";
     private static final String PLACEHOLDER_KEY = "your_gemini_api_key";
+    private static final Duration CONNECT_TIMEOUT = Duration.ofSeconds(5);
+    private static final Duration REQUEST_TIMEOUT = Duration.ofSeconds(7);
 
     private final HttpClient httpClient;
 
@@ -32,7 +36,7 @@ public class ItineraryService {
      */
     public ItineraryService() {
         this(HttpClient.newBuilder()
-                .connectTimeout(Duration.ofSeconds(10))
+                .connectTimeout(CONNECT_TIMEOUT)
                 .build());
     }
 
@@ -122,7 +126,7 @@ public class ItineraryService {
 
         HttpRequest request = HttpRequest.newBuilder()
                 .uri(URI.create(endpoint))
-                .timeout(Duration.ofSeconds(15))
+                .timeout(REQUEST_TIMEOUT)
                 .header("Content-Type", "application/json")
                 .header("x-goog-api-key", apiKey)
                 .POST(HttpRequest.BodyPublishers.ofString(requestBody, StandardCharsets.UTF_8))
@@ -130,8 +134,9 @@ public class ItineraryService {
 
         try {
             HttpResponse<String> response = httpClient.send(request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
-            if (response.statusCode() < 200 || response.statusCode() >= 300) {
-                LOGGER.log(Level.WARNING, "Gemini API returned status {0}", response.statusCode());
+            if (response == null || response.statusCode() < 200 || response.statusCode() >= 300) {
+                LOGGER.log(Level.WARNING, "Gemini API returned status {0}",
+                        response != null ? response.statusCode() : -1);
                 return null;
             }
             String text = JsonUtil.extractGeminiText(response.body());
@@ -141,11 +146,14 @@ public class ItineraryService {
             }
             return text;
         } catch (IOException e) {
-            LOGGER.log(Level.WARNING, "Network error calling Gemini API", e);
+            LOGGER.log(Level.WARNING, "Network/timeout error calling Gemini API", e);
             return null;
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             LOGGER.log(Level.WARNING, "Gemini API request interrupted", e);
+            return null;
+        } catch (RuntimeException e) {
+            LOGGER.log(Level.WARNING, "Unexpected error calling Gemini API", e);
             return null;
         }
     }
@@ -164,66 +172,116 @@ public class ItineraryService {
     }
 
     private String buildOfflineItinerary(String destination, String serviceType, int days) {
-        Map<String, String> offlineGuides = Map.of(
-                "goa", "**Day 1:** Arrive via " + serviceType + ", relax at Baga Beach & enjoy local seafood.\n"
-                        + "**Day 2:** Rent a scooter, visit Fort Aguada and Chapora Fort.\n"
-                        + "**Day 3:** Trek to Dudhsagar Waterfalls and explore spice plantations.\n"
-                        + "**Day 4:** Visit the Basilica of Bom Jesus in Old Goa.\n"
-                        + "**Day 5:** Morning shopping at Anjuna Flea Market, departure.",
-                "maldives", "**Day 1:** Arrive via " + serviceType + " & speedboat transfer to your overwater villa.\n"
-                        + "**Day 2:** Morning snorkeling at Banana Reef.\n"
-                        + "**Day 3:** Relaxing spa day and sunset dolphin cruise.\n"
-                        + "**Day 4:** Submarine tour and beachside BBQ dinner.\n"
-                        + "**Day 5:** Morning leisure and departure to Male.",
-                "dubai", "**Day 1:** Arrive via " + serviceType + ", explore Dubai Mall & watch the Burj Khalifa fountains.\n"
-                        + "**Day 2:** Afternoon Desert Safari with dune bashing and BBQ.\n"
-                        + "**Day 3:** Visit the Palm Jumeirah and Atlantis waterpark.\n"
-                        + "**Day 4:** Old Dubai tour (Gold Souk and Abra ride on Dubai Creek).\n"
-                        + "**Day 5:** Shopping and departure.",
-                "bali", "**Day 1:** Arrive via " + serviceType + ", check into Ubud, visit the Monkey Forest.\n"
-                        + "**Day 2:** Early morning Mount Batur sunrise trek.\n"
-                        + "**Day 3:** Explore the Tegallalang Rice Terraces.\n"
-                        + "**Day 4:** Move to Seminyak, watch the sunset at Uluwatu Temple.\n"
-                        + "**Day 5:** Beach day and departure.",
-                "paris", "**Day 1:** Arrive via " + serviceType + " and evening Seine River Cruise.\n"
-                        + "**Day 2:** Visit the Eiffel Tower and Arc de Triomphe.\n"
-                        + "**Day 3:** Full day at the Louvre Museum and Notre-Dame.\n"
-                        + "**Day 4:** Day trip to the Palace of Versailles.\n"
-                        + "**Day 5:** Montmartre walk, Sacre-Coeur, and departure.",
-                "tokyo", "**Day 1:** Arrive via " + serviceType + ", explore Shinjuku neon lights.\n"
-                        + "**Day 2:** Shibuya Crossing and Meiji Shrine.\n"
-                        + "**Day 3:** Morning at Tsukiji Outer Market, afternoon in Akihabara.\n"
-                        + "**Day 4:** Visit Senso-ji Temple in Asakusa.\n"
-                        + "**Day 5:** Tokyo Skytree and departure.",
-                "swiss alps", "**Day 1:** Arrive via " + serviceType + " in Interlaken, walk by Lake Thun.\n"
-                        + "**Day 2:** Train ride to Jungfraujoch (Top of Europe).\n"
-                        + "**Day 3:** Cable car to Grindelwald First, cliff walk.\n"
-                        + "**Day 4:** Explore Lauterbrunnen waterfalls.\n"
-                        + "**Day 5:** Transfer to Zurich/Geneva for departure.",
-                "kerala", "**Day 1:** Arrive via " + serviceType + " in Kochi, see the Chinese Fishing Nets.\n"
-                        + "**Day 2:** Drive to Munnar, explore the tea gardens.\n"
-                        + "**Day 3:** Jeep safari in Thekkady Wildlife Sanctuary.\n"
-                        + "**Day 4:** Overnight stay on an Alleppey Houseboat.\n"
-                        + "**Day 5:** Morning canoe ride, departure.",
-                "singapore", "**Day 1:** Arrive via " + serviceType + ", visit Marina Bay Sands and Merlion Park.\n"
-                        + "**Day 2:** Full day at Gardens by the Bay & Cloud Forest.\n"
-                        + "**Day 3:** Sentosa Island & Universal Studios.\n"
-                        + "**Day 4:** Night Safari at Singapore Zoo.\n"
-                        + "**Day 5:** Shopping at Orchard Road, departure.",
-                "london", "**Day 1:** Arrive via " + serviceType + ", ride the London Eye.\n"
-                        + "**Day 2:** Buckingham Palace Guard Change, Westminster Abbey, Big Ben.\n"
-                        + "**Day 3:** Explore the British Museum and Oxford Street.\n"
-                        + "**Day 4:** Visit the Tower of London and Tower Bridge.\n"
-                        + "**Day 5:** Hyde Park stroll, departure."
+        Map<String, List<String>> offlineGuides = Map.of(
+                "goa", List.of(
+                        "Arrive via " + serviceType + ", relax at Baga Beach & enjoy local seafood.",
+                        "Rent a scooter, visit Fort Aguada and Chapora Fort.",
+                        "Trek to Dudhsagar Waterfalls and explore spice plantations.",
+                        "Visit the Basilica of Bom Jesus in Old Goa.",
+                        "Morning shopping at Anjuna Flea Market, departure."
+                ),
+                "maldives", List.of(
+                        "Arrive via " + serviceType + " & speedboat transfer to your overwater villa.",
+                        "Morning snorkeling at Banana Reef.",
+                        "Relaxing spa day and sunset dolphin cruise.",
+                        "Submarine tour and beachside BBQ dinner.",
+                        "Morning leisure and departure to Male."
+                ),
+                "dubai", List.of(
+                        "Arrive via " + serviceType + ", explore Dubai Mall & watch the Burj Khalifa fountains.",
+                        "Afternoon Desert Safari with dune bashing and BBQ.",
+                        "Visit the Palm Jumeirah and Atlantis waterpark.",
+                        "Old Dubai tour (Gold Souk and Abra ride on Dubai Creek).",
+                        "Shopping and departure."
+                ),
+                "bali", List.of(
+                        "Arrive via " + serviceType + ", check into Ubud, visit the Monkey Forest.",
+                        "Early morning Mount Batur sunrise trek.",
+                        "Explore the Tegallalang Rice Terraces.",
+                        "Move to Seminyak, watch the sunset at Uluwatu Temple.",
+                        "Beach day and departure."
+                ),
+                "paris", List.of(
+                        "Arrive via " + serviceType + " and evening Seine River Cruise.",
+                        "Visit the Eiffel Tower and Arc de Triomphe.",
+                        "Full day at the Louvre Museum and Notre-Dame.",
+                        "Day trip to the Palace of Versailles.",
+                        "Montmartre walk, Sacre-Coeur, and departure."
+                ),
+                "tokyo", List.of(
+                        "Arrive via " + serviceType + ", explore Shinjuku neon lights.",
+                        "Shibuya Crossing and Meiji Shrine.",
+                        "Morning at Tsukiji Outer Market, afternoon in Akihabara.",
+                        "Visit Senso-ji Temple in Asakusa.",
+                        "Tokyo Skytree and departure."
+                ),
+                "swiss alps", List.of(
+                        "Arrive via " + serviceType + " in Interlaken, walk by Lake Thun.",
+                        "Train ride to Jungfraujoch (Top of Europe).",
+                        "Cable car to Grindelwald First, cliff walk.",
+                        "Explore Lauterbrunnen waterfalls.",
+                        "Transfer to Zurich/Geneva for departure."
+                ),
+                "kerala", List.of(
+                        "Arrive via " + serviceType + " in Kochi, see the Chinese Fishing Nets.",
+                        "Drive to Munnar, explore the tea gardens.",
+                        "Jeep safari in Thekkady Wildlife Sanctuary.",
+                        "Overnight stay on an Alleppey Houseboat.",
+                        "Morning canoe ride, departure."
+                ),
+                "singapore", List.of(
+                        "Arrive via " + serviceType + ", visit Marina Bay Sands and Merlion Park.",
+                        "Full day at Gardens by the Bay & Cloud Forest.",
+                        "Sentosa Island & Universal Studios.",
+                        "Night Safari at Singapore Zoo.",
+                        "Shopping at Orchard Road, departure."
+                ),
+                "london", List.of(
+                        "Arrive via " + serviceType + ", ride the London Eye.",
+                        "Buckingham Palace Guard Change, Westminster Abbey, Big Ben.",
+                        "Explore the British Museum and Oxford Street.",
+                        "Visit the Tower of London and Tower Bridge.",
+                        "Hyde Park stroll, departure."
+                )
         );
 
-        String matched = offlineGuides.get(destination.toLowerCase());
-        if (matched != null) {
-            return matched;
+        List<String> template = offlineGuides.get(destination.toLowerCase());
+        List<String> selectedDays = new ArrayList<>(days);
+        if (template != null) {
+            if (days == 1) {
+                selectedDays.add(template.get(0));
+            } else if (days <= template.size()) {
+                for (int i = 0; i < days - 1; i++) {
+                    selectedDays.add(template.get(i));
+                }
+                selectedDays.add(template.get(template.size() - 1));
+            } else {
+                for (int i = 0; i < template.size() - 1; i++) {
+                    selectedDays.add(template.get(i));
+                }
+                for (int d = template.size(); d < days; d++) {
+                    selectedDays.add("Explore local neighborhoods, hidden gems, and cuisine in " + destination + ".");
+                }
+                selectedDays.add(template.get(template.size() - 1));
+            }
+        } else {
+            selectedDays.add("Arrive in " + destination + " via " + serviceType + " and explore local landmarks.");
+            for (int d = 2; d < days; d++) {
+                selectedDays.add("Full-day sightseeing tour of major attractions in " + destination + ".");
+            }
+            if (days >= 2) {
+                selectedDays.add("Local cuisine, shopping, and departure.");
+            }
         }
-        return "**Day 1:** Arrive in " + destination + " via " + serviceType + " and explore local landmarks.\n"
-                + "**Day 2:** Full-day sightseeing tour of major attractions.\n"
-                + "**Day " + Math.max(3, days) + ":** Local cuisine, shopping, and departure.";
+
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < selectedDays.size(); i++) {
+            if (i > 0) {
+                sb.append('\n');
+            }
+            sb.append("**Day ").append(i + 1).append(":** ").append(selectedDays.get(i));
+        }
+        return sb.toString();
     }
 
     private String buildOfflineChatReply(String message) {

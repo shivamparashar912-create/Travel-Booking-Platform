@@ -59,6 +59,7 @@ public class LoginServlet extends HttpServlet {
         String email = request.getParameter("email");
         String password = request.getParameter("password");
         String idToken = request.getParameter("idToken");
+        String activeTab = "SIGNUP".equals(action) ? "signup" : "login";
 
         try {
             User user;
@@ -69,7 +70,7 @@ public class LoginServlet extends HttpServlet {
             } else if ("GOOGLE".equals(action)) {
                 user = userService.loginWithGoogle(idToken);
             } else {
-                forwardWithError(request, response, "Invalid authentication action.");
+                forwardWithError(request, response, "Invalid authentication action.", activeTab, email);
                 return;
             }
 
@@ -80,16 +81,22 @@ public class LoginServlet extends HttpServlet {
             session.setAttribute("loggedUser", user.getEmail());
             response.sendRedirect("dashboard.jsp");
         } catch (ValidationException | DuplicateUserException | AuthenticationException e) {
-            forwardWithError(request, response, e.getMessage());
+            forwardWithError(request, response, e.getMessage(), activeTab, email);
         } catch (DataAccessException e) {
             LOGGER.log(Level.SEVERE, "Database error during authentication", e);
-            forwardWithError(request, response, "Authentication service unavailable. Please check database configuration.");
+            forwardWithError(request, response,
+                    "Authentication service unavailable. Please check database configuration.", activeTab, email);
         }
     }
 
-    private void forwardWithError(HttpServletRequest request, HttpServletResponse response, String message)
+    private void forwardWithError(HttpServletRequest request, HttpServletResponse response,
+                                  String message, String activeTab, String submittedEmail)
             throws ServletException, IOException {
         request.setAttribute("errorMessage", message);
+        request.setAttribute("activeTab", activeTab);
+        if (submittedEmail != null) {
+            request.setAttribute("submittedEmail", submittedEmail);
+        }
         request.getRequestDispatcher("login.jsp").forward(request, response);
     }
 }

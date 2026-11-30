@@ -1,8 +1,14 @@
-<%@ page contentType="text/html;charset=UTF-8" language="java" %>
+<%@ page contentType="text/html;charset=UTF-8" language="java" isELIgnored="true" %>
 <%@ page import="com.Travel.config.AppConfig" %>
 <%@ page import="com.Travel.util.HtmlEscapeUtil" %>
 <%
     String errorMsg = (String) request.getAttribute("errorMessage");
+    String activeTab = (String) request.getAttribute("activeTab");
+    boolean isSignupActive = "signup".equalsIgnoreCase(activeTab);
+    String submittedEmail = (String) request.getAttribute("submittedEmail");
+    if (submittedEmail == null) {
+        submittedEmail = "";
+    }
     String googleClientId = AppConfig.getGoogleClientId();
     if (googleClientId == null) {
         googleClientId = "";
@@ -14,31 +20,44 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Login &amp; Sign Up - Travel Platform</title>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
     <link rel="stylesheet" href="css/style.css">
+    <script>
+        (function () {
+            if (localStorage.getItem('travelPlatformTheme') === 'dark') {
+                document.documentElement.setAttribute('data-theme', 'dark');
+            }
+        })();
+    </script>
     <script src="https://accounts.google.com/gsi/client" async defer></script>
 </head>
 <body class="auth-page">
     <div class="auth-container">
-        <h2 class="auth-title">TravelPlatform</h2>
+        <div class="auth-header-row">
+            <h2 class="auth-title">TravelPlatform</h2>
+            <button type="button" id="themeToggleBtn" class="theme-toggle-btn theme-toggle-btn-surface" onclick="toggleTheme()" aria-label="Toggle dark mode">
+                <i class="fa-solid fa-moon"></i> <span>Dark</span>
+            </button>
+        </div>
 
-        <!-- Error Message Display -->
+        <!-- Server & Summary Error Message Display -->
         <div id="authErrorMsg" class="error-msg<%= errorMsg != null ? " is-visible" : "" %>">
             <%= errorMsg != null ? HtmlEscapeUtil.escapeHtml(errorMsg) : "" %>
         </div>
 
         <!-- Login / Signup Tabs -->
         <div class="tab-container">
-            <div class="tab active" onclick="switchTab('login')">LOGIN</div>
-            <div class="tab" onclick="switchTab('signup')">SIGN UP</div>
+            <div class="tab<%= !isSignupActive ? " active" : "" %>" onclick="switchTab('login')">LOGIN</div>
+            <div class="tab<%= isSignupActive ? " active" : "" %>" onclick="switchTab('signup')">SIGN UP</div>
         </div>
 
         <!-- LOGIN FORM -->
-        <div id="login-form" class="form-section active">
+        <div id="login-form" class="form-section<%= !isSignupActive ? " active" : "" %>">
             <form action="LoginServlet" method="post" id="loginFormElement" novalidate>
                 <input type="hidden" name="action" value="LOGIN">
                 <div class="input-group">
                     <label for="loginEmail">Email ID</label>
-                    <input type="email" id="loginEmail" name="email" required>
+                    <input type="email" id="loginEmail" name="email" value="<%= !isSignupActive ? HtmlEscapeUtil.escapeHtml(submittedEmail) : "" %>" required>
                     <span class="field-error" id="loginEmailError"></span>
                 </div>
                 <div class="input-group">
@@ -50,18 +69,22 @@
             </form>
         </div>
 
-        <!-- SIGNUP FORM with Hackathon Mock OTP -->
-        <div id="signup-form" class="form-section">
+        <!-- SIGNUP FORM with Password Strength Indicator & Mock OTP -->
+        <div id="signup-form" class="form-section<%= isSignupActive ? " active" : "" %>">
             <form action="LoginServlet" method="post" id="registerForm" novalidate>
                 <input type="hidden" name="action" value="SIGNUP">
                 <div class="input-group">
                     <label for="signupEmail">Email ID</label>
-                    <input type="email" id="signupEmail" name="email" required>
+                    <input type="email" id="signupEmail" name="email" value="<%= isSignupActive ? HtmlEscapeUtil.escapeHtml(submittedEmail) : "" %>" required>
                     <span class="field-error" id="signupEmailError"></span>
                 </div>
                 <div class="input-group">
                     <label for="signupPassword">Password</label>
                     <input type="password" id="signupPassword" name="password" required>
+                    <div class="strength-meter" aria-hidden="true">
+                        <div id="passwordStrengthBar" class="strength-bar"></div>
+                    </div>
+                    <span id="passwordStrengthLabel" class="strength-label">Password strength: Enter a password</span>
                     <span class="info-hint">At least 8 characters with uppercase, lowercase, and a digit.</span>
                     <span class="field-error" id="signupPasswordError"></span>
                 </div>
@@ -102,6 +125,28 @@
     <script>
         const EMAIL_REGEX = /^[A-Za-z0-9+_.-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$/;
 
+        function updateThemeButton() {
+            const btn = document.getElementById('themeToggleBtn');
+            if (!btn) return;
+            const isDark = document.documentElement.getAttribute('data-theme') === 'dark';
+            btn.innerHTML = isDark
+                ? '<i class="fa-solid fa-sun"></i> <span>Light</span>'
+                : '<i class="fa-solid fa-moon"></i> <span>Dark</span>';
+        }
+
+        function toggleTheme() {
+            const isDark = document.documentElement.getAttribute('data-theme') === 'dark';
+            const nextTheme = isDark ? 'light' : 'dark';
+            if (nextTheme === 'dark') {
+                document.documentElement.setAttribute('data-theme', 'dark');
+            } else {
+                document.documentElement.removeAttribute('data-theme');
+            }
+            localStorage.setItem('travelPlatformTheme', nextTheme);
+            updateThemeButton();
+        }
+        updateThemeButton();
+
         function setFieldError(inputEl, errorEl, message) {
             if (message) {
                 inputEl.classList.add('input-invalid');
@@ -113,13 +158,50 @@
             return true;
         }
 
+        function showSummaryError(message) {
+            const box = document.getElementById('authErrorMsg');
+            if (!box) return;
+            if (message) {
+                box.textContent = message;
+                box.classList.add('is-visible');
+            } else {
+                box.textContent = '';
+                box.classList.remove('is-visible');
+            }
+        }
+
         function isStrongPassword(password) {
             return password.length >= 8 && /[A-Z]/.test(password) && /[a-z]/.test(password) && /[0-9]/.test(password);
         }
 
+        function evaluatePasswordStrength(password) {
+            if (!password) {
+                return { label: 'Enter a password', cls: '' };
+            }
+            let score = 0;
+            if (password.length >= 8) score++;
+            if (/[A-Z]/.test(password) && /[a-z]/.test(password)) score++;
+            if (/[0-9]/.test(password)) score++;
+            if (password.length >= 10 && /[^A-Za-z0-9]/.test(password)) score++;
+
+            if (score >= 4) return { label: 'Strong', cls: 'strength-strong' };
+            if (score === 3) return { label: 'Good', cls: 'strength-good' };
+            if (score === 2) return { label: 'Fair', cls: 'strength-fair' };
+            return { label: 'Weak', cls: 'strength-weak' };
+        }
+
+        document.getElementById('signupPassword').addEventListener('input', function () {
+            const result = evaluatePasswordStrength(this.value);
+            const bar = document.getElementById('passwordStrengthBar');
+            const label = document.getElementById('passwordStrengthLabel');
+            bar.className = 'strength-bar' + (result.cls ? ' ' + result.cls : '');
+            label.textContent = 'Password strength: ' + result.label;
+        });
+
         function switchTab(tabName) {
-            document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
-            document.querySelectorAll('.form-section').forEach(f => f.classList.remove('active'));
+            document.querySelectorAll('.tab').forEach(function (t) { t.classList.remove('active'); });
+            document.querySelectorAll('.form-section').forEach(function (f) { f.classList.remove('active'); });
+            showSummaryError('');
 
             if (tabName === 'login') {
                 document.querySelectorAll('.tab')[0].classList.add('active');
@@ -144,9 +226,11 @@
                 passEl.value.trim() ? '' : 'Password is required.'
             );
             if (!emailOk || !passOk) {
+                showSummaryError('Please fix the highlighted login fields before continuing.');
                 event.preventDefault();
                 return;
             }
+            showSummaryError('');
             const btn = document.getElementById('loginSubmitBtn');
             btn.disabled = true;
             btn.classList.add('is-loading');
@@ -179,8 +263,10 @@
             );
 
             if (!emailOk || !passOk || !mobileOk) {
+                showSummaryError('Please fix the highlighted signup fields before requesting an OTP.');
                 return;
             }
+            showSummaryError('');
 
             generatedOTP = Math.floor(1000 + Math.random() * 9000).toString();
             alert("MOCK SMS RECEIVED on " + mobileEl.value.trim() + ":\n\nYour TravelPlatform verification code is: " + generatedOTP + "\n\n(Note: This is a simulated OTP for local demo).");
@@ -194,9 +280,11 @@
             const otpErrorEl = document.getElementById("otpError");
             if (otpEl.value.trim() !== generatedOTP) {
                 setFieldError(otpEl, otpErrorEl, "Incorrect OTP. Please try again.");
+                showSummaryError("Verification code does not match.");
                 return;
             }
             setFieldError(otpEl, otpErrorEl, "");
+            showSummaryError("");
             const btn = document.getElementById("verifyRegisterBtn");
             btn.disabled = true;
             btn.classList.add("is-loading");
