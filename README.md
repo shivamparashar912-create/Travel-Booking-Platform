@@ -2,7 +2,7 @@
 
 A full-stack Jakarta Servlet, JSP, and MySQL web application for multi-mode travel search, AI-assisted trip itineraries with offline fallback, Razorpay-verified test checkout, and user trip history.
 
-[Demo Video](<DEMO_LINK>) | [Review 2 Report (PDF)](docs/Review2_TravelPlatform.pdf)
+[Demo Video](https://drive.google.com/file/d/1qczChMV62M8ZoX_KcCcwmWqN1m9vYzWw/view?usp=drivesdk) | [Review 2 Report (PDF)](docs/Review2_TravelPlatform.pdf)
 
 ## Features
 
@@ -262,11 +262,12 @@ Manual QA checklist: [`docs/TEST_CASES.md`](docs/TEST_CASES.md)
 
 ## Team and Contributions
 
-Solo project.
-
 | Name | GitHub Username | Role | Contributions |
 | --- | --- | --- | --- |
-| `<NAME>` | `<GITHUB_USERNAME>` | `<ROLE>` | Architecture, `AppConfig`, BCrypt & Google ID token auth, `RazorpayService` server verification, server-side Gemini `ItineraryServlet` + offline fallback, `schema.sql` & ER diagram, responsive `style.css` + dark mode, CSV export, JUnit 5/Mockito tests, and documentation |
+| Shivam Sharma | `shivamparashar912-create` | `<ROLE>` | Core architecture, `AppConfig`, BCrypt & Google ID token authentication, `RazorpayService` server verification, server-side Gemini `ItineraryServlet` + offline fallback |
+| Sahil Singh | `<GITHUB_USERNAME>` | `<ROLE>` | MySQL schema (`database/schema.sql`), ER diagram (`database/ER_diagram.md`), DAO interfaces & JDBC implementations (`UserDAOImpl`, `BookingDAOImpl`, `TransactionDAOImpl`) |
+| Khushi Joshi | `<GITHUB_USERNAME>` | `<ROLE>` | Responsive UI (`css/style.css`), dark mode toggle, JSP updates (`login.jsp`, `dashboard.jsp`, `results.jsp`), client-side validation & filters |
+| Krish Yadav | `<GITHUB_USERNAME>` | `<ROLE>` | Service layer validation (`Validator`), CSV export (`CsvUtil`), JUnit 5 & Mockito unit tests, and manual QA test cases (`docs/TEST_CASES.md`) |
 
 ## Known Limitations and Future Scope
 
